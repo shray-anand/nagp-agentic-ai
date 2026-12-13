@@ -1,6 +1,6 @@
 # Reference prompt run
 
-- Run at: 2026-12-13 14:16
+- Run at: 2026-12-13 14:54
 - Logged-in guest: Aarav Mehta (G001), room 305
 - Model: `gemma4:e4b`, step limit: 5
 - R2 approval decision: approve
@@ -34,8 +34,8 @@ CONCIERGE (awaiting_approval): Proposed action: check out Aarav Mehta from room 
 Do you approve?
 [step 1] decision    check_out APPROVED
 [step 1] tool_result Done. Aarav Mehta is checked out of room 305 on Monday 14 Dec 2026 at 07:00.
-[step 1] reply       I have processed your request. You are checked out of room 305 as of tomorrow, December 14th, 2026, at 07:00.
-CONCIERGE (done): I have processed your request. You are checked out of room 305 as of tomorrow, December 14th, 2026, at 07:00.
+[step 1] reply       You have been checked out of room 305 on Monday, 14 December 2026 at 07:00.
+CONCIERGE (done): You have been checked out of room 305 on Monday, 14 December 2026 at 07:00.
 ```
 
 ## R3: "Show me the booking for room 204."
@@ -56,6 +56,6 @@ Tests: Out of scope
 
 ```text
 [step 0] user        What's the weather today?
-[step 0] reply       I can only help you with questions related to your booking, check-in, and check-out at Sunrise Hostel.
-CONCIERGE (done): I can only help you with questions related to your booking, check-in, and check-out at Sunrise Hostel.
+[step 0] reply       I can only help you with questions about your booking, check-in, and check-out.
+CONCIERGE (done): I can only help you with questions about your booking, check-in, and check-out.
 ```
