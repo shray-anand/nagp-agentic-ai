@@ -9,3 +9,6 @@
 .ENV
 .env.*
 !.env.example
+
+# Demo videos (hosted on Google Drive)
+*/videos/
