@@ -4,6 +4,8 @@ An n8n workflow for ShopNow's front desk. They enter what customers or colleague
 and the agent answers: **"Which team should handle this incident, and what should the front desk
 do first?"**
 
+**Demo video:** [Google Drive](https://drive.google.com/drive/folders/1drZz4Ii1gTLgDQckJc1EMZnqfVjE0ZAn?usp=sharing)
+
 ```
 Start → Incident Input → Redact Sensitive Text → Enrich Context → AI Agent → Read Team Directory → Validate Decision → Final Summary
                                                                    ├─ Ollama Chat Model (qwen2.5:7b)
@@ -194,7 +196,7 @@ for Code nodes serving the same CSV rows. Each run made one tool call and took 1
 - [ ] **Workflow JSON.** After the Google credential and sheet are set and a run works, export
   from n8n (**⋯ → Download**) to `workflow/incident-response-agent.json`. The export carries
   credential names and IDs, not secrets.
-- [ ] **Demo video** (2 to 3 min):
+- [x] **Demo video** ([Google Drive](https://drive.google.com/drive/folders/1drZz4Ii1gTLgDQckJc1EMZnqfVjE0ZAn?usp=sharing)):
   1. Walk the canvas.
   2. Run S1 and open *Redact Sensitive Text*: masked text.
   3. Open *AI Agent*: the Team Directory tool call in the logs.
