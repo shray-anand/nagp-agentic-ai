@@ -2,7 +2,7 @@
 
 A single AI agent that helps a logged-in hostel guest look up their booking and request
 check-in or checkout. The tools are served by an **MCP server**. The agent is an **MCP client**
-that runs a **bounded tool-calling loop**, makes the guest **approve risky actions in code**,
+built as a **LangGraph** graph that runs a **bounded tool-calling loop**, makes the guest **approve risky actions in code**,
 and passes the guest's identity to the tools as **app context** rather than through the model.
 
 ## Quick start
@@ -30,10 +30,12 @@ Both the UI and the CLI log in as the guest in **room 305** by default.
  Streamlit UI / CLI  ── the "app": knows the logged-in guest (GuestContext)
         │
         ▼
- ConciergeAgent  (agent/chat_bot.py)          ◄── AgentConfig (agent/config.py)
-   • message history = short-term memory          max_steps, read-only vs approval tools
-   • loop: model → tool calls → results → model
-   • approval gate + step limit
+ ConciergeAgent: LangGraph StateGraph          ◄── AgentConfig (agent/config.py)
+   (agent/chat_bot.py)                             max_steps, read-only vs approval tools
+   • agent node: ask the model (ChatOllama), enforce the step limit
+   • tools node: run read-only tools, dry-run approval tools
+   • approval node: interrupt() until Approve / Reject
+   • InMemorySaver checkpointer = short-term memory per session
         │  MCP over stdio; guest id + room sent in request _meta
         ▼
  MCP server  (api/mcp_server.py)
@@ -51,7 +53,7 @@ Both the UI and the CLI log in as the guest in **room 305** by default.
 | `data/runtime/guests.json` | The working copy the agent writes to. It is created from the seed file, and the UI's **Reset data** button or `--reset-data` restores it. Not in git. |
 | [src/task_1/api/mcp_server.py](src/task_1/api/mcp_server.py) | MCP server with the three tools |
 | [src/task_1/api/context.py](src/task_1/api/context.py) | `GuestContext`: the guest id and room sent as MCP request metadata |
-| [src/task_1/agent/chat_bot.py](src/task_1/agent/chat_bot.py) | The agent loop, approval pause, step limit, memory and trace |
+| [src/task_1/agent/chat_bot.py](src/task_1/agent/chat_bot.py) | The LangGraph agent: graph nodes, approval interrupt, step limit, memory and trace |
 | [src/task_1/agent/config.py](src/task_1/agent/config.py) | Settings and the approval policy |
 | [src/task_1/ui/app.py](src/task_1/ui/app.py) | Streamlit UI |
 | [src/task_1/cli.py](src/task_1/cli.py) | Terminal chat and the reference-prompt runner |
@@ -63,9 +65,9 @@ Both the UI and the CLI log in as the guest in **room 305** by default.
 | Requirement | Where |
 |---|---|
 | Two kinds of MCP tool | `get_my_booking` is read-only. `check_in` and `check_out` need approval. The policy is in `AgentConfig` (`READ_ONLY_TOOLS`, `APPROVAL_REQUIRED_TOOLS`). |
-| Agent loop with a step limit | `ConciergeAgent._loop`. If the model asks for a tool after `AGENT_MAX_STEPS` iterations, the loop stops and replies *"I stopped after N tool step(s)…"* |
-| Approval enforced in code | Approval tools first run as a **dry run** (`sunrise/dry_run` in the metadata). The agent then pauses with a `PendingAction`, and only `decide(approved=True)` runs the real call. A tool missing from both lists also needs approval. |
-| Short-term memory | `ConciergeAgent.messages` holds the whole session, so *"and what is my room again?"* works. |
+| Agent loop with a step limit | The LangGraph cycle `agent → tools → agent`. The graph state counts tool steps, and the `agent` node stops with *"I stopped after N tool step(s)…"* once `AGENT_MAX_STEPS` is used up. LangGraph's `recursion_limit` is a backstop. |
+| Approval enforced in code | Approval tools first run as a **dry run** (`sunrise/dry_run` in the metadata). The `approval` node then pauses the graph with `interrupt()`, and only `decide(approved=True)` (which resumes it with `Command(resume=...)`) runs the real call. A tool missing from both lists also needs approval. |
+| Short-term memory | A LangGraph `InMemorySaver` checkpointer keeps each session's messages under its own thread id, so *"and what is my room again?"* works. |
 | Ask when unclear | The system prompt tells the model to ask "check-in or checkout?" before calling a tool. |
 | Rejection | A rejected action is never run, and the reply ("Okay, I haven't made any changes…") comes from code, not the model. |
 | Clear errors | Booking errors return as MCP tool errors and are explained to the guest. An unknown tool, a model that can't be reached or a server failure gives a clear reply, not a crash. |

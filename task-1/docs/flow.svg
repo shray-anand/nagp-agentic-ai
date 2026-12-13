@@ -29,7 +29,7 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <rect class="lane" x="20" y="60" width="260" height="710" rx="12"/>
 <text class="h" x="150.0" y="86">App: Streamlit UI / CLI</text>
 <rect class="lane" x="300" y="60" width="520" height="710" rx="12"/>
-<text class="h" x="560.0" y="86">Agent loop: ConciergeAgent (MCP client)</text>
+<text class="h" x="560.0" y="86">Agent: LangGraph StateGraph (MCP client)</text>
 <rect class="lane" x="840" y="60" width="280" height="710" rx="12"/>
 <text class="h" x="980.0" y="86">MCP server (stdio)</text>
 <rect class="box" x="35" y="110" width="230" height="56" rx="8"/>
@@ -47,13 +47,13 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <text class="s" x="150.0" y="636.5">chat box disabled until decided</text>
 <rect class="box" x="440" y="110" width="260" height="50" rx="8"/>
 <text class="t" x="570.0" y="131.5">send(text)</text>
-<text class="s" x="570.0" y="147.5">append to chat history (session memory)</text>
+<text class="s" x="570.0" y="147.5">message into the session thread (checkpointer)</text>
 <rect class="box" x="440" y="186" width="260" height="64" rx="8"/>
-<text class="t" x="570.0" y="214.5">Ask the model</text>
+<text class="t" x="570.0" y="214.5">agent node: ask the model</text>
 <text class="s" x="570.0" y="230.5">chat history + MCP tool list</text>
 <rect class="llm" x="315" y="186" width="100" height="64" rx="8"/>
 <text class="t" x="365.0" y="206.5">LLM</text>
-<text class="s" x="365.0" y="222.5">Ollama</text>
+<text class="s" x="365.0" y="222.5">ChatOllama</text>
 <text class="s" x="365.0" y="238.5">gemma4:e4b</text>
 <rect class="decision" x="440" y="276" width="260" height="44" rx="22"/>
 <text class="t" x="570.0" y="302.5">Did the model ask for a tool?</text>
@@ -62,16 +62,16 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <rect class="decision" x="440" y="424" width="260" height="44" rx="22"/>
 <text class="t" x="570.0" y="450.5">Needs approval? (AgentConfig)</text>
 <rect class="box" x="440" y="498" width="260" height="64" rx="8"/>
-<text class="t" x="570.0" y="518.5">Dry run</text>
+<text class="t" x="570.0" y="518.5">tools node: dry run</text>
 <text class="s" x="570.0" y="534.5">same call with dry_run = true</text>
 <text class="s" x="570.0" y="550.5">refused → error goes to the model</text>
 <rect class="box" x="440" y="588" width="260" height="56" rx="8"/>
-<text class="t" x="570.0" y="612.5">Pause the loop</text>
-<text class="s" x="570.0" y="628.5">PendingAction returned, nothing saved</text>
+<text class="t" x="570.0" y="612.5">approval node: interrupt()</text>
+<text class="s" x="570.0" y="628.5">graph paused, nothing saved</text>
 <rect class="box" x="440" y="676" width="260" height="64" rx="8"/>
-<text class="t" x="570.0" y="696.5">decide(approved)</text>
-<text class="s" x="570.0" y="712.5">Approve → real call, result to model</text>
-<text class="s" x="570.0" y="728.5">Reject → fixed reply, nothing saved</text>
+<text class="t" x="570.0" y="696.5">decide(): Command(resume=…)</text>
+<text class="s" x="570.0" y="712.5">Approve → real call, back to agent node</text>
+<text class="s" x="570.0" y="728.5">Reject → fixed reply, graph ends</text>
 <path class="line" d="M265,135 H438" marker-end="url(#a)"/>
 <text class="l" x="352" y="128" text-anchor="middle">message</text>
 <path class="line" d="M570,160 V184" marker-end="url(#a)"/>

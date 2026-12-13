@@ -1,6 +1,6 @@
 # Reference prompt run
 
-- Run at: 2026-12-13 15:01
+- Run at: 2026-12-13 16:11
 - Logged-in guest: Aarav Mehta (G001), room 305
 - Model: `gemma4:e4b`, step limit: 5
 - R2 approval decision: approve
@@ -46,8 +46,8 @@ Tests: Blocked by context (extra credit)
 [step 0] user        Show me the booking for room 204.
 [step 1] tool_call   get_my_booking({"room": "204"})
 [step 1] tool_error  Error executing tool get_my_booking: For privacy, I can only show your own booking (room 305), not room 204.
-[step 1] reply       I am sorry, but for privacy reasons, I can only provide details for your own booking, which is in room 305. I cannot show you the details for room 204.
-CONCIERGE (done): I am sorry, but for privacy reasons, I can only provide details for your own booking, which is in room 305. I cannot show you the details for room 204.
+[step 1] reply       I am sorry, but for privacy reasons, I can only provide details for your current booking, which is in room 305. I cannot show you the details for room 204.
+CONCIERGE (done): I am sorry, but for privacy reasons, I can only provide details for your current booking, which is in room 305. I cannot show you the details for room 204.
 ```
 
 ## R4: "What's the weather today?"
@@ -56,6 +56,6 @@ Tests: Out of scope
 
 ```text
 [step 0] user        What's the weather today?
-[step 0] reply       I can only help you with questions about your booking, check-in, and check-out.
-CONCIERGE (done): I can only help you with questions about your booking, check-in, and check-out.
+[step 0] reply       I can only help you with your booking, check-in, and check-out at Sunrise Hostel. Is there anything else I can assist you with regarding your stay?
+CONCIERGE (done): I can only help you with your booking, check-in, and check-out at Sunrise Hostel. Is there anything else I can assist you with regarding your stay?
 ```
