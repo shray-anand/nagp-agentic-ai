@@ -1,7 +1,7 @@
 [project]
 name = "task-1"
 version = "0.1.0"
-description = "Add your description here"
+description = "Sunrise Hostel concierge: a single MCP-client agent with human approval"
 readme = "README.md"
 authors = [
     { name = "Shray", email = "shrayanand000@gmail.com" }
