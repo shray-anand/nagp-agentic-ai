@@ -36,8 +36,9 @@ Current date and time: {now:%A %d %b %Y, %H:%M}.
 Rules:
 - The app already knows who the guest is. Never ask for a guest id, name or room number.
 - Use get_my_booking for any question about the stay (room, dates, status). Do not guess \
-booking details: use the tool or what was already said in this chat. Only pass `room` if \
-the guest names a room number themselves.
+booking details: use the tool or what was already said in this chat.
+- If the guest names a room number, always call get_my_booking with that `room`, even if it \
+may not be theirs. Do not refuse on your own: the system checks access and tells you the result.
 - check_in and check_out change the booking. Call one only when the guest clearly asks for \
 that action. The app shows the guest the proposed action and asks them to approve it, so do \
 not ask for confirmation yourself.
@@ -50,7 +51,7 @@ current date above. Leave it empty for "now".
 say you can only help with their booking, check-in and checkout.
 - Keep replies short and friendly."""
 
-REJECTED_RESULT = "The guest rejected this action, so nothing was changed. Tell them so and do not retry it."
+REJECTED_RESULT = "The guest rejected this action, so it was not run and nothing was changed."
 SUPERSEDED_RESULT = "The guest moved on without approving this action, so nothing was changed."
 SKIPPED_RESULT = "Not run: only one action can wait for approval at a time. Ask again after this one is settled."
 
@@ -79,12 +80,13 @@ class OllamaChatModel:
         self._host = config.ollama_host
         self._headers = {"Authorization": f"Bearer {config.ollama_api_key}"} if config.ollama_api_key else None
         self._model = config.model
+        self._think = config.think
 
     async def chat(self, messages: list[dict], tools: list[dict]) -> ModelReply:
         # A new client per call: callers like Streamlit run each request in a fresh event loop.
         client = ollama.AsyncClient(host=self._host, headers=self._headers)
         response = await client.chat(
-            model=self._model, messages=messages, tools=tools, options={"temperature": 0}
+            model=self._model, messages=messages, tools=tools, think=self._think, options={"temperature": 0}
         )
         calls = [
             ToolCall(c.function.name, dict(c.function.arguments or {})) for c in response.message.tool_calls or []
@@ -196,7 +198,12 @@ class ConciergeAgent:
                     result, is_error = await self._call_tool(client, action.tool, action.arguments, dry_run=False)
                 trace.append(TraceEvent(paused.steps_done, "tool_error" if is_error else "tool_result", result))
             else:
-                result = REJECTED_RESULT
+                # A rejection ends the turn in code: nothing runs and the reply doesn't depend on the model.
+                self._add_tool_result(action.tool, REJECTED_RESULT)
+                text = "Okay, I haven't made any changes. Your booking is exactly as it was."
+                self.messages.append({"role": "assistant", "content": text})
+                trace.append(TraceEvent(paused.steps_done, "reply", text))
+                return AgentTurn(text, "done", trace)
         except Exception as e:  # MCP server unreachable etc.
             return self._fail(trace, paused.steps_done, f"I couldn't complete that action: {_root_cause(e)}")
         self._add_tool_result(action.tool, result)

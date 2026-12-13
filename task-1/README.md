@@ -13,7 +13,7 @@ with a model that supports tool calling.
 ```bash
 cd task-1
 uv sync
-ollama pull qwen3:8b          # or any tool-calling model; set OLLAMA_MODEL to match
+ollama pull gemma4:e4b        # default; any tool-calling model works (set OLLAMA_MODEL)
 cp .env.example .env          # optional: change model, step limit, approval policy
 
 uv run streamlit run src/task_1/ui/app.py   # chat UI with Approve / Reject buttons
@@ -67,6 +67,7 @@ Both the UI and the CLI log in as the guest in **room 305** by default.
 | Approval enforced in code | Approval tools first run as a **dry run** (`sunrise/dry_run` in the metadata). The agent then pauses with a `PendingAction`, and only `decide(approved=True)` runs the real call. A tool missing from both lists also needs approval. |
 | Short-term memory | `ConciergeAgent.messages` holds the whole session, so *"and what is my room again?"* works. |
 | Ask when unclear | The system prompt tells the model to ask "check-in or checkout?" before calling a tool. |
+| Rejection | A rejected action is never run, and the reply ("Okay, I haven't made any changes…") comes from code, not the model. |
 | Clear errors | Booking errors return as MCP tool errors and are explained to the guest. An unknown tool, a model that can't be reached or a server failure gives a clear reply, not a crash. |
 | Stay in scope | The system prompt tells the model to decline politely. |
 | **Extra credit: agent context** | The app sends the guest id and room as MCP request `_meta`. No tool takes a guest id. `get_my_booking(room=...)` is compared with the session's room on the server, so R3 is blocked by code. |
@@ -90,7 +91,7 @@ shows the same thing with a model that never stops calling tools.
 ## Configuration
 
 See [.env.example](.env.example). The main settings are `OLLAMA_MODEL`, `OLLAMA_HOST`
-(or `OLLAMA_API_KEY` for Ollama cloud), `AGENT_MAX_STEPS`, `READ_ONLY_TOOLS` and `APPROVAL_REQUIRED_TOOLS`.
+(or `OLLAMA_API_KEY` for Ollama cloud), `OLLAMA_THINK` (off by default for speed), `AGENT_MAX_STEPS`, `READ_ONLY_TOOLS` and `APPROVAL_REQUIRED_TOOLS`.
 
 The demo dates assume December 2026. Guest G001 (room 305) is checked in until **18 Dec 2026**.
 If you run the demo later, move that date forward in `data/guests.json` and press **Reset data**.

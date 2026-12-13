@@ -94,16 +94,15 @@ def test_r2_approval_pauses_then_approve_saves(repo):
 
 
 def test_r2_reject_changes_nothing(repo):
-    model = ScriptedModel(
-        ModelReply("", [ToolCall("check_out", {"requested_time": "2026-12-12 07:00"})]),
-        ModelReply("No problem, I haven't checked you out."),
-    )
+    model = ScriptedModel(ModelReply("", [ToolCall("check_out", {"requested_time": "2026-12-12 07:00"})]))
     agent = make_agent(model)
     run(agent.send("Check me out tomorrow at 7 am."))
     turn = run(agent.decide(approved=False))
     assert turn.status == "done"
+    assert "haven't made any changes" in turn.reply
+    assert len(model.seen) == 1  # the model is not asked again; the reply comes from code
     assert repo.get_by_id("G001").status.value == "checked-in"
-    assert "rejected" in model.seen[1][-1]["content"]
+    assert "rejected" in agent.messages[-2]["content"]
 
 
 def test_approval_is_decided_by_config_not_the_prompt(repo):

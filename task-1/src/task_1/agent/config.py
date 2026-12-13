@@ -26,9 +26,10 @@ def _csv(name: str, default: str) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class AgentConfig:
-    model: str = field(default_factory=lambda: os.environ.get("OLLAMA_MODEL", "qwen3:8b"))
+    model: str = field(default_factory=lambda: os.environ.get("OLLAMA_MODEL", "gemma4:e4b"))
     ollama_host: str | None = field(default_factory=lambda: os.environ.get("OLLAMA_HOST"))
     ollama_api_key: str | None = field(default_factory=lambda: os.environ.get("OLLAMA_API_KEY"))
+    think: bool = field(default_factory=lambda: os.environ.get("OLLAMA_THINK", "false").lower() in {"1", "true", "yes"})
     max_steps: int = field(default_factory=lambda: int(os.environ.get("AGENT_MAX_STEPS", "5")))
     read_only_tools: frozenset[str] = field(default_factory=lambda: _csv("READ_ONLY_TOOLS", "get_my_booking"))
     approval_required_tools: frozenset[str] = field(
