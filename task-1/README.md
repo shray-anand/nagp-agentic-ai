@@ -11,7 +11,7 @@ Needs Python 3.13, [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.
 ```bash
 cd task-1
 uv sync
-ollama pull gemma4:e4b
+ollama pull llama3.2:3b
 
 uv run streamlit run src/task_1/ui/app.py   # chat UI
 uv run task-1                               # chat in the terminal (guest in room 305)

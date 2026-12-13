@@ -54,23 +54,22 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <rect class="llm" x="315" y="186" width="100" height="64" rx="8"/>
 <text class="t" x="365.0" y="206.5">LLM</text>
 <text class="s" x="365.0" y="222.5">ChatOllama</text>
-<text class="s" x="365.0" y="238.5">gemma4:e4b</text>
+<text class="s" x="365.0" y="238.5">llama3.2:3b</text>
 <rect class="decision" x="440" y="276" width="260" height="44" rx="22"/>
 <text class="t" x="570.0" y="302.5">Did the model ask for a tool?</text>
 <rect class="decision" x="440" y="350" width="260" height="44" rx="22"/>
 <text class="t" x="570.0" y="376.5">Tool steps used &lt; max_steps?</text>
 <rect class="decision" x="440" y="424" width="260" height="44" rx="22"/>
 <text class="t" x="570.0" y="450.5">Needs approval? (AgentConfig)</text>
-<rect class="box" x="440" y="498" width="260" height="64" rx="8"/>
-<text class="t" x="570.0" y="518.5">tools node: dry run</text>
-<text class="s" x="570.0" y="534.5">same call with dry_run = true</text>
-<text class="s" x="570.0" y="550.5">refused → error goes to the model</text>
+<rect class="box" x="440" y="498" width="260" height="50" rx="8"/>
+<text class="t" x="570.0" y="519.5">tools node: hold the call</text>
+<text class="s" x="570.0" y="535.5">nothing is sent to the server yet</text>
 <rect class="box" x="440" y="588" width="260" height="56" rx="8"/>
 <text class="t" x="570.0" y="612.5">approval node: interrupt()</text>
 <text class="s" x="570.0" y="628.5">graph paused, nothing saved</text>
 <rect class="box" x="440" y="676" width="260" height="64" rx="8"/>
 <text class="t" x="570.0" y="696.5">decide(): Command(resume=…)</text>
-<text class="s" x="570.0" y="712.5">Approve → real call, back to agent node</text>
+<text class="s" x="570.0" y="712.5">Approve → real call, reply with result</text>
 <text class="s" x="570.0" y="728.5">Reject → fixed reply, graph ends</text>
 <path class="line" d="M265,135 H438" marker-end="url(#a)"/>
 <text class="l" x="352" y="128" text-anchor="middle">message</text>
@@ -84,8 +83,7 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <text class="l" x="584" y="412" text-anchor="start">yes</text>
 <path class="line" d="M570,468 V496" marker-end="url(#a)"/>
 <text class="l" x="584" y="486" text-anchor="start">yes</text>
-<path class="line" d="M570,562 V586" marker-end="url(#a)"/>
-<text class="l" x="584" y="578" text-anchor="start">valid</text>
+<path class="line" d="M570,548 V586" marker-end="url(#a)"/>
 <path class="line" d="M440,298 H290"/>
 <text class="l" x="365" y="291" text-anchor="middle">no: final answer</text>
 <path class="line" d="M440,372 H290 V150 H267" marker-end="url(#a)"/>
@@ -97,8 +95,6 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <text class="l" x="365" y="701" text-anchor="middle">Approve / Reject</text>
 <path class="line" d="M700,446 H845"/>
 <text class="l" x="770" y="439" text-anchor="middle">no: run tool</text>
-<path class="line" d="M700,530 H845"/>
-<text class="l" x="770" y="523" text-anchor="middle">dry run call</text>
 <path class="line" d="M700,708 H845"/>
 <text class="l" x="770" y="701" text-anchor="middle">real call</text>
 <path class="line" d="M845,708 V312 H853" marker-end="url(#a)"/>
@@ -115,7 +111,7 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <text class="s" x="980.0" y="240.5">text, or a clear error</text>
 <rect class="box" x="855" y="280" width="250" height="64" rx="8"/>
 <text class="t" x="980.0" y="300.5">Read request _meta</text>
-<text class="s" x="980.0" y="316.5">guest_id, room, dry_run</text>
+<text class="s" x="980.0" y="316.5">guest_id, room</text>
 <text class="s" x="980.0" y="332.5">no logged-in guest → refuse</text>
 <rect class="box" x="855" y="364" width="250" height="64" rx="8"/>
 <text class="t" x="980.0" y="384.5">Context check</text>
@@ -125,17 +121,12 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d293
 <text class="t" x="980.0" y="468.5">Booking rules</text>
 <text class="s" x="980.0" y="484.5">e.g. no checkout before arrival</text>
 <text class="s" x="980.0" y="500.5">→ clear error</text>
-<rect class="decision" x="855" y="532" width="250" height="50" rx="22"/>
-<text class="t" x="980.0" y="553.5">dry_run = true?</text>
-<text class="s" x="980.0" y="569.5">yes → preview only, nothing saved</text>
-<rect class="box" x="855" y="602" width="250" height="64" rx="8"/>
-<text class="t" x="980.0" y="622.5">JsonGuestRepository</text>
-<text class="s" x="980.0" y="638.5">save the change to</text>
-<text class="s" x="980.0" y="654.5">data/runtime/guests.json</text>
+<rect class="box" x="855" y="532" width="250" height="64" rx="8"/>
+<text class="t" x="980.0" y="552.5">JsonGuestRepository</text>
+<text class="s" x="980.0" y="568.5">save the change to</text>
+<text class="s" x="980.0" y="584.5">data/runtime/guests.json</text>
 <path class="line" d="M980,344 V362" marker-end="url(#a)"/>
 <path class="line" d="M980,428 V446" marker-end="url(#a)"/>
 <path class="line" d="M980,512 V530" marker-end="url(#a)"/>
-<path class="line" d="M980,582 V600" marker-end="url(#a)"/>
-<text class="l" x="990" y="596" text-anchor="start">no</text>
-<path class="line" d="M1105,634 H1112 V228 H1107" marker-end="url(#a)"/>
+<path class="line" d="M1105,564 H1112 V228 H1107" marker-end="url(#a)"/>
 </svg>

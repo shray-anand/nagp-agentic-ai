@@ -16,7 +16,7 @@ DATA_FILE = PROJECT_ROOT / "data" / "runtime" / "guests.json"
 class AgentConfig:
     """Agent settings. approval_tools lists the tools that wait for the guest's approval."""
 
-    model: str = os.getenv("OLLAMA_MODEL", "gemma4:e4b")
+    model: str = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
     max_steps: int = int(os.getenv("AGENT_MAX_STEPS", "5"))
     approval_tools: tuple[str, ...] = ("check_in", "check_out")
 

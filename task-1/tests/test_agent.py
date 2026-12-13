@@ -63,13 +63,14 @@ def test_r1_read_tool_runs_without_approval():
 
 
 def test_r2_approval_pauses_then_approve_saves(repo):
-    llm = FakeLLM(reply("", ("check_out", {"requested_time": "2026-12-12 07:00"})), reply("You're checked out."))
+    llm = FakeLLM(reply("", ("check_out", {"requested_time": "2026-12-12 07:00"})))
     agent = make_agent(llm)
     answer = asyncio.run(agent.send("Check me out tomorrow at 7 am."))
     assert answer.startswith("Proposed action") and agent.pending
     assert repo.get_by_id("G001").status.value == "checked-in"
 
-    assert asyncio.run(agent.decide(True)) == "You're checked out."
+    assert asyncio.run(agent.decide(True)).startswith("Done. Aarav Mehta is checked out of room 305")
+    assert len(llm.seen) == 1
     assert repo.get_by_id("G001").checked_out_at == datetime(2026, 12, 12, 7, 0)
 
 
