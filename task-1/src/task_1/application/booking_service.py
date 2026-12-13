@@ -25,22 +25,20 @@ class BookingService:
                 )
         return self._get_guest(guest_id)
 
-    def check_in(self, guest_id: str, dry_run: bool = False) -> Guest:
-        """Check the guest in. With dry_run, only validate and don't save."""
+    def check_in(self, guest_id: str) -> Guest:
+        """Check the guest in, if the booking allows it."""
         guest = self._get_guest(guest_id)
         guest.check_in(self.clock().date())
-        if not dry_run:
-            self.repo.save(guest)
+        self.repo.save(guest)
         return guest
 
-    def check_out(self, guest_id: str, requested_time: str | None = None, dry_run: bool = False) -> Guest:
-        """Check the guest out now or at requested_time. With dry_run, only validate and don't save."""
+    def check_out(self, guest_id: str, requested_time: str | None = None) -> Guest:
+        """Check the guest out now or at requested_time, if the booking allows it."""
         now = self.clock().replace(second=0, microsecond=0)
         when = self._parse_time(requested_time) if requested_time else now
         guest = self._get_guest(guest_id)
         guest.check_out(when, now)
-        if not dry_run:
-            self.repo.save(guest)
+        self.repo.save(guest)
         return guest
 
     def _get_guest(self, guest_id: str) -> Guest:

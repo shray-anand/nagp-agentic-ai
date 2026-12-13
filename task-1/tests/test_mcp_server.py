@@ -61,13 +61,6 @@ def test_no_session_is_refused():
     assert "No logged-in guest" in text
 
 
-def test_r2_dry_run_previews_without_saving(temp_service):
-    is_error, text = call("check_out", {"requested_time": "2026-12-12 07:00"}, meta={**ROOM_305, "sunrise/dry_run": True})
-    assert not is_error
-    assert text.startswith("Proposed action")
-    assert temp_service.get_by_id("G001").status.value == "checked-in"
-
-
 def test_r2_real_checkout_saves(temp_service):
     is_error, text = call("check_out", {"requested_time": "2026-12-12 07:00"}, meta=ROOM_305)
     assert not is_error

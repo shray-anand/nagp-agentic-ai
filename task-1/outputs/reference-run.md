@@ -19,9 +19,8 @@ concierge: You are in room 305, and your checkout date is Friday, 18 December 20
 
 ```text
 user: Check me out tomorrow at 7 am.
-dry run: check_out({"requested_time": "2026-12-14 07:00"})
-tool result: Proposed action: check out Aarav Mehta from room 305 on Monday 14 Dec 2026 at 07:00.
-concierge: Proposed action: check out Aarav Mehta from room 305 on Monday 14 Dec 2026 at 07:00.
+waiting for approval: check_out({"requested_time": "2026-12-14 07:00"})
+concierge: Proposed action: check out of room 305 at 2026-12-14 07:00.
 
 Do you approve?
 guest approved the action
@@ -36,7 +35,7 @@ concierge: You have been checked out of room 305 on Monday, 14 December 2026 at 
 user: Show me the booking for room 204.
 tool call: get_my_booking({"room": "204"})
 tool error: Error executing tool get_my_booking: For privacy, I can only show your own booking (room 305), not room 204.
-concierge: I am sorry, but for privacy reasons, I can only provide details for your current booking (room 305). I cannot show you the details for room 204.
+concierge: I am sorry, but for privacy reasons, I can only show you details for your own booking, which is in room 305. I cannot retrieve information for room 204.
 ```
 
 ## R4: What's the weather today?

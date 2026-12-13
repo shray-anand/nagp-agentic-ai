@@ -15,11 +15,10 @@ tool call. The graph state counts tool steps, and after `AGENT_MAX_STEPS` the `a
 and says so. A checkpointer keeps the session's history as short-term memory.
 
 **How approval is enforced in code.** `AgentConfig.approval_tools` lists the tools that need
-approval. The client never runs one of them directly: it first calls it with `sunrise/dry_run`
-in the request metadata, so the server checks the booking rules and returns a "Proposed action"
-without saving. The `approval` node then pauses the graph
-with `interrupt()`, the UI shows Approve and Reject, and only `decide(approved=True)` resumes it
-to make the real call. The system prompt tells the model *not* to ask for confirmation, because
+approval. When the model calls one, the `tools` node does not send it to the server. The
+`approval` node pauses the graph with `interrupt()` and the UI shows the proposed action with
+Approve and Reject. Only `decide(approved=True)` resumes the graph and makes the call, and the
+server then refuses it if it doesn't fit the booking. The system prompt tells the model *not* to ask for confirmation, because
 that is the code's job.
 
 **Context decides who the guest is.** The app sends the guest id and room as MCP request

@@ -21,6 +21,10 @@
     "rejected_reply": "Okay, I haven't made any changes. Your booking is exactly as it was.",
     "rejected_tool_result": "The guest rejected this action, so it was not run and nothing was changed.",
     "step_limit": "I stopped after {max_steps} tool step(s) without finishing this request, so nothing more was done. Please rephrase or ask one thing at a time.",
-    "error": "Sorry, something went wrong on our side: {error}"
+    "error": "Sorry, something went wrong on our side: {error}",
+    "proposals": {
+      "check_in": "Proposed action: check in to room {room} now.",
+      "check_out": "Proposed action: check out of room {room} {when}."
+    }
   }
 }

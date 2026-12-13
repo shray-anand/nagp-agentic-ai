@@ -66,7 +66,7 @@ def test_r2_approval_pauses_then_approve_saves(repo):
     llm = FakeLLM(reply("", ("check_out", {"requested_time": "2026-12-12 07:00"})), reply("You're checked out."))
     agent = make_agent(llm)
     answer = asyncio.run(agent.send("Check me out tomorrow at 7 am."))
-    assert answer.startswith("Proposed action") and agent.pending
+    assert answer.startswith("Proposed action: check out of room 305 at 2026-12-12 07:00.")
     assert repo.get_by_id("G001").status.value == "checked-in"
 
     assert asyncio.run(agent.decide(True)) == "You're checked out."
@@ -89,12 +89,13 @@ def test_config_decides_which_tools_need_approval(repo):
     assert repo.get_by_id("G001").status.value == "checked-out"
 
 
-def test_invalid_action_is_refused_without_asking_for_approval():
+def test_invalid_action_is_refused_after_approval(repo):
     llm = FakeLLM(reply("", ("check_out", {})), reply("You haven't checked in yet."))
     agent = make_agent(llm, guest=GuestContext("G004", "410"))
-    asyncio.run(agent.send("Check me out now."))
-    assert agent.pending is None
+    assert asyncio.run(agent.send("Check me out now.")) == "Proposed action: check out of room 410 now.\n\nDo you approve?"
+    asyncio.run(agent.decide(True))
     assert "haven't checked in" in llm.seen[1][-1].content
+    assert repo.get_by_id("G004").status.value == "booked"
 
 
 def test_r3_other_room_is_blocked_by_context():
