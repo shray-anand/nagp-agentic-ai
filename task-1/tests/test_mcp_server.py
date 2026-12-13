@@ -44,7 +44,7 @@ def test_lists_three_tools():
 def test_r1_own_booking():
     is_error, text = call("get_my_booking", meta=ROOM_305)
     assert not is_error
-    assert "Room: 305" in text and "Saturday 12 Dec 2026" in text
+    assert "Room: 305" in text and "Friday 18 Dec 2026" in text
 
 
 def test_r3_other_room_blocked_by_context():

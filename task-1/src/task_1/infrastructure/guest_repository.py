@@ -11,6 +11,9 @@ class JsonGuestRepository:
     def __init__(self, path: Path = DEFAULT_DATA_FILE):
         self.path = Path(path)
 
+    def list_all(self) -> list[Guest]:
+        return [self._to_guest(raw) for raw in self._load_raw()]
+
     def get_by_id(self, guest_id: str) -> Guest | None:
         for raw in self._load_raw():
             if raw["id"] == guest_id:
