@@ -1,0 +1,42 @@
+[
+  {
+    "id": "G001",
+    "name": "Aarav Mehta",
+    "room": "305",
+    "check_in_date": "2026-12-08",
+    "checkout_date": "2026-12-12",
+    "status": "checked-in"
+  },
+  {
+    "id": "G002",
+    "name": "Priya Nair",
+    "room": "204",
+    "check_in_date": "2026-12-09",
+    "checkout_date": "2026-12-14",
+    "status": "checked-in"
+  },
+  {
+    "id": "G003",
+    "name": "Lucas Moreau",
+    "room": "112",
+    "check_in_date": "2026-12-04",
+    "checkout_date": "2026-12-07",
+    "status": "checked-out"
+  },
+  {
+    "id": "G004",
+    "name": "Sofia Rossi",
+    "room": "410",
+    "check_in_date": "2026-12-15",
+    "checkout_date": "2026-12-18",
+    "status": "booked"
+  },
+  {
+    "id": "G005",
+    "name": "Kenji Tanaka",
+    "room": "118",
+    "check_in_date": "2026-12-11",
+    "checkout_date": "2026-12-13",
+    "status": "booked"
+  }
+]
