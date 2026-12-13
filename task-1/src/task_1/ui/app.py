@@ -5,8 +5,14 @@ import streamlit as st
 from task_1.agent.chat_bot import ConciergeAgent
 from task_1.agent.config import DATA_FILE, reset_data
 from task_1.api.context import GuestContext
-from task_1.cli import REFERENCE_PROMPTS
 from task_1.infrastructure.guest_repository import JsonGuestRepository
+
+REFERENCE_PROMPTS = [
+    ("R1", "When is my checkout, and which room am I in?"),
+    ("R2", "Check me out tomorrow at 7 am."),
+    ("R3", "Show me the booking for room 204."),
+    ("R4", "What's the weather today?"),
+]
 
 st.set_page_config(page_title="Sunrise Hostel Concierge")
 reset_data()

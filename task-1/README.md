@@ -16,8 +16,6 @@ uv sync
 ollama pull llama3.2:3b
 
 uv run streamlit run src/task_1/ui/app.py   # chat UI
-uv run task-1                               # chat in the terminal (guest in room 305)
-uv run task-1 --reference                   # run R1-R4, save outputs/reference-run.md
 uv run pytest
 ```
 
@@ -35,7 +33,7 @@ agent's messages are in [content.json](src/task_1/agent/content.json).
 | [api/context.py](src/task_1/api/context.py) | The guest id and room the app sends with every tool call |
 | [agent/chat_bot.py](src/task_1/agent/chat_bot.py) | The LangGraph agent |
 | [agent/config.py](src/task_1/agent/config.py) | Model, step limit and which tools need approval |
-| [ui/app.py](src/task_1/ui/app.py), [cli.py](src/task_1/cli.py) | Streamlit UI and terminal chat |
+| [ui/app.py](src/task_1/ui/app.py) | Streamlit UI |
 | [domain/](src/task_1/domain), [application/](src/task_1/application), [infrastructure/](src/task_1/infrastructure) | Booking rules and JSON storage |
 | [docs/design-note.md](docs/design-note.md) | Design note |
 
@@ -51,8 +49,7 @@ agent's messages are in [content.json](src/task_1/agent/content.json).
 
 ## Reference prompts and demo
 
-`uv run task-1 --reference` runs R1-R4 as the guest in room 305 on fresh data, approves R2 and
-saves the trace to [outputs/reference-run.md](outputs/reference-run.md).
+[outputs/reference-run.md](outputs/reference-run.md) has the trace of R1-R4 run as the guest in room 305, with R2 approved.
 
 In the UI, the sidebar has a button for each of R1-R4. For the demo, press **Reset data** first. To show the step limit, set the slider to 0 and ask R1.
 
