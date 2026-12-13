@@ -1,16 +1,2 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
 # Working copy of the guest data (the agent writes here)
 data/runtime/
-
-# Local settings
-.env

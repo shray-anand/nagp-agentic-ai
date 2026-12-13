@@ -1,8 +1,23 @@
 # macOS
 .DS_Store
 
-# Tool caches
+# Builds
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Caches
+__pycache__/
+*.py[oc]
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+node_modules/
+
+# Virtual environments
+.venv/
 
 # Local secrets (any folder, any case)
 .env
