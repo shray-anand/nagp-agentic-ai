@@ -55,6 +55,7 @@ Both the UI and the CLI log in as the guest in **room 305** by default.
 | [src/task_1/api/context.py](src/task_1/api/context.py) | `GuestContext`: the guest id and room sent as MCP request metadata |
 | [src/task_1/agent/chat_bot.py](src/task_1/agent/chat_bot.py) | The LangGraph agent: graph nodes, approval interrupt, step limit, memory and trace |
 | [src/task_1/agent/config.py](src/task_1/agent/config.py) | Settings and the approval policy |
+| [src/task_1/agent/content.json](src/task_1/agent/content.json) | The system prompt and every message the agent shows the guest or sends the model, with `{placeholders}` |
 | [src/task_1/ui/app.py](src/task_1/ui/app.py) | Streamlit UI |
 | [src/task_1/cli.py](src/task_1/cli.py) | Terminal chat and the reference-prompt runner |
 | [src/task_1/domain](src/task_1/domain), [application](src/task_1/application), [infrastructure](src/task_1/infrastructure) | Booking rules, the service and JSON storage |
@@ -92,7 +93,8 @@ shows the same thing with a model that never stops calling tools.
 
 ## Configuration
 
-See [.env.example](.env.example). The main settings are `OLLAMA_MODEL`, `OLLAMA_HOST`
+See [.env.example](.env.example). To change the system prompt or the agent's wording, edit
+[src/task_1/agent/content.json](src/task_1/agent/content.json); no code changes are needed. The main settings are `OLLAMA_MODEL`, `OLLAMA_HOST`
 (or `OLLAMA_API_KEY` for Ollama cloud), `OLLAMA_THINK` (off by default for speed), `AGENT_MAX_STEPS`, `READ_ONLY_TOOLS` and `APPROVAL_REQUIRED_TOOLS`.
 
 The demo dates assume December 2026. Guest G001 (room 305) is checked in until **18 Dec 2026**.
