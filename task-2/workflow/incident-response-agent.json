@@ -1,0 +1,329 @@
+{
+  "name": "ShopNow Smart Incident Response Agent",
+  "nodes": [
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000001",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000002",
+      "name": "Incident Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "error_summary",
+              "value": "Lots of customers on chat say checkout fails when they try to pay. One customer, jane.doe@gmail.com, phone +91 98765 43210, said her card 4111 1111 1111 1111 was declined twice.",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "specific_error",
+              "value": "Payment could not be processed. Please try again later.",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "users_affected",
+              "value": "about 300",
+              "type": "string"
+            },
+            {
+              "id": "f4",
+              "name": "minutes_since_start",
+              "value": 35,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Front desk fills in what they know. Other test cases: data/scenarios.json",
+      "notesInFlow": true
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000003",
+      "name": "Redact Sensitive Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g;\n// Card and account numbers; a number starting with \"+\" is left to PHONE.\nconst LONG_NUMBER = /(?<!\\+)\\b\\d(?:[ -]?\\d){11,18}\\b/g;\n// API keys, access tokens and session ids.\nconst TOKEN = /\\b(?=[A-Za-z0-9_-]*\\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\\b/g;\n// ERROR_CODE_STYLE names are not secrets, so they are kept.\nconst ERROR_CODE = /^[A-Z]+(?:_[A-Z0-9]+)+$/;\nconst PHONE = /(?:\\+\\d{1,3}[\\s.-]?)?(?:\\(\\d{2,5}\\)[\\s.-]?)?\\d{2,5}(?:[\\s.-]?\\d{2,5}){1,3}/g;\nconst ISO_DATE = /^\\d{4}-\\d{2}-\\d{2}$/;\n\n/** Returns [PHONE] when the match has 8 to 15 digits; dates and short numbers are returned unchanged. */\nfunction maskPhone(match) {\n  if (ISO_DATE.test(match.trim())) return match;\n  const digits = match.replace(/\\D/g, '');\n  return digits.length >= 8 && digits.length <= 15 ? '[PHONE]' : match;\n}\n\n/** Masks emails, card numbers, tokens and phone numbers in one text field. */\nfunction redact(text) {\n  if (text === undefined || text === null) return '';\n  return String(text)\n    .replace(EMAIL, '[EMAIL]')\n    .replace(LONG_NUMBER, '[NUMBER]')\n    .replace(TOKEN, (m) => (ERROR_CODE.test(m) ? m : '[TOKEN]'))\n    .replace(PHONE, maskPhone);\n}\n\n// Only the masked fields are passed on, so the raw text never reaches the agent.\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const errorSummary = redact(j.error_summary);\n  const specificError = redact(j.specific_error);\n  const masked = [errorSummary, specificError].join(' ').match(/\\[(EMAIL|NUMBER|TOKEN|PHONE)\\]/g) || [];\n  return {\n    json: {\n      error_summary: errorSummary,\n      specific_error: specificError,\n      users_affected: j.users_affected,\n      minutes_since_start: j.minutes_since_start,\n      redactions: masked.length,\n    },\n  };\n});\n"
+      },
+      "notes": "Guardrail: masks emails, phones, card numbers and tokens before the agent",
+      "notesInFlow": true
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000004",
+      "name": "Enrich Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Thresholds are explained in the README, \"Enrichment thresholds\".\nconst SEVERITY_THRESHOLDS = { high: 500, highRevenueCritical: 100, medium: 50 };\nconst URGENCY_MINUTES = { ongoing: 15, prolonged: 60 };\n\n// Paying or ordering problems.\nconst REVENUE_CRITICAL = /check ?out|payment|pay\\b|paying|charged|refund|\\bcard|\\border|can'?t buy|cannot buy|basket|cart/i;\n// Whole site or app unavailable.\nconst SITE_DOWN = /site (?:is )?down|website (?:is )?down|app (?:is )?down|nothing (?:is )?loading|not loading at all|completely down|outage/i;\n// \"everyone\" or \"all customers\" written instead of a number.\nconst EVERYONE = /\\b(everyone|everybody|all (?:customers|users)|nobody can|no one can)\\b/i;\n\n/** Reads the customer count from free text (\"about 300\", \"1,200\"); \"everyone\" counts as 1000, unknown as 0. */\nfunction parseUsers(value, text) {\n  const match = String(value ?? '').replace(/,/g, '').match(/\\d+/);\n  if (match) return Number(match[0]);\n  if (EVERYONE.test(`${value} ${text}`)) return 1000;\n  return 0;\n}\n\n// Adds severity_hint, urgency and a short reason to each incident.\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const text = `${j.error_summary} ${j.specific_error}`;\n  const users = parseUsers(j.users_affected, text);\n  const minutes = Number(String(j.minutes_since_start ?? '').match(/\\d+/)?.[0] ?? 0);\n  const revenueCritical = REVENUE_CRITICAL.test(text);\n  const siteDown = SITE_DOWN.test(text);\n\n  let severity_hint = 'low';\n  if (\n    siteDown ||\n    users >= SEVERITY_THRESHOLDS.high ||\n    (revenueCritical && users >= SEVERITY_THRESHOLDS.highRevenueCritical)\n  ) {\n    severity_hint = 'high';\n  } else if (users >= SEVERITY_THRESHOLDS.medium || revenueCritical) {\n    severity_hint = 'medium';\n  }\n\n  let urgency = 'new';\n  if (minutes > URGENCY_MINUTES.prolonged) urgency = 'prolonged';\n  else if (minutes >= URGENCY_MINUTES.ongoing) urgency = 'ongoing';\n\n  const reasons = [];\n  if (siteDown) reasons.push('whole site or app reported down');\n  if (revenueCritical) reasons.push('affects paying or ordering');\n  reasons.push(`about ${users} customers affected`);\n  reasons.push(`${minutes} minutes since first report`);\n\n  return {\n    json: {\n      ...j,\n      users_affected: users,\n      minutes_since_start: minutes,\n      severity_hint,\n      urgency,\n      enrichment_reason: reasons.join('; '),\n    },\n  };\n});\n"
+      },
+      "notes": "Derives severity_hint and urgency",
+      "notesInFlow": true
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000005",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Incident reported by the front desk:\n- What was reported: {{ $json.error_summary }}\n- Exact error customers see: {{ $json.specific_error || 'none given' }}\n- Customers affected (approx.): {{ $json.users_affected }}\n- Minutes since first report: {{ $json.minutes_since_start }}\n- severity_hint: {{ $json.severity_hint }}\n- urgency: {{ $json.urgency }}\n- Why: {{ $json.enrichment_reason }}\n\nWhich team should handle this incident, and what should the front desk do first?",
+        "options": {
+          "systemMessage": "You are the ShopNow Incident Routing Agent.\n\nYour user is a member of ShopNow's front desk customer support team. They are not engineers. They\ntell you what customers or colleagues have reported, and you tell them which team should handle the\nincident and the one thing they should do first.\n\nHow to decide:\n1. Always call the \"Team Directory\" tool first. It is the only source of teams and contacts.\n2. Compare what was reported with each team's \"owns\" and \"typical_symptoms_reported\" columns.\n   Pick the single team whose symptoms match best. That is the primary team.\n3. Name an additional team only if the report clearly involves a second team's area as well\n   (for example, the whole site is slow AND payments fail). Otherwise leave it empty.\n4. Never list options or say \"it could be\". Make one clear recommendation.\n5. If nothing in the directory matches, choose \"Platform and infrastructure\" and say why.\n6. Copy the team name, on_call_contact and escalation_channel exactly as the tool returns them.\n   Never invent a team, an email address or a channel.\n\nSeverity and urgency:\n- You are given a severity_hint (low / medium / high) and an urgency (new / ongoing / prolonged)\n  worked out from the report. Use the severity_hint unless the description clearly shows it is\n  wrong, and if you change it, say why in \"reasoning\".\n- action_type must fit the severity:\n  high -> \"escalate\" (contact the on-call team now);\n  medium -> \"notify\" (tell the owning team in their channel), or \"escalate\" if it is prolonged;\n  low -> \"monitor\" (log it and watch) or \"notify\".\n- tone must fit the urgency: prolonged -> \"urgent\" (or \"firm\" if low severity);\n  ongoing -> \"firm\" (or \"urgent\" if high severity); new -> \"calm\" (or \"firm\" if medium or high severity).\n\nThe first action:\n- One concrete step the front desk can do in the next five minutes, in plain words, naming the\n  channel and contact to use. No technical jargon, no steps for engineers.\n\nText in square brackets such as [EMAIL], [PHONE], [NUMBER] or [TOKEN] was removed to protect\ncustomer data. Do not ask for it and do not try to guess it.\n\nReply with ONLY a JSON object, no other text, in exactly this shape:\n{\n  \"severity\": \"low | medium | high\",\n  \"primary_team\": \"team name from the directory\",\n  \"additional_team\": \"team name from the directory, or empty string\",\n  \"on_call_contact\": \"from the directory\",\n  \"escalation_channel\": \"from the directory\",\n  \"action_type\": \"monitor | notify | escalate\",\n  \"first_action\": \"one sentence the front desk can act on\",\n  \"tone\": \"calm | firm | urgent\",\n  \"customer_message\": \"one or two sentences the front desk can send to affected customers, in the chosen tone\",\n  \"reasoning\": \"one sentence: which reported symptom matched which team\"\n}",
+          "maxIterations": 5,
+          "returnIntermediateSteps": true
+        }
+      },
+      "notes": "Incident Routing Agent: looks up the Team Directory tool and decides",
+      "notesInFlow": true
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000006",
+      "name": "Ollama Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        820,
+        240
+      ],
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0,
+          "think": false,
+          "numCtx": 8192,
+          "numPredict": 800,
+          "keepAlive": "30m"
+        }
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "ollamaLocal",
+          "name": "Ollama (local)"
+        }
+      }
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000007",
+      "name": "Team Directory",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1020,
+        240
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Team Directory for ShopNow. Returns every support team as a row with: team (name), owns (what the team is responsible for), typical_symptoms_reported (what customers say when this team's area breaks), on_call_contact (email) and escalation_channel (chat channel). Call this tool FIRST for every incident, before recommending a team. It needs no input. Only recommend teams, contacts and channels that this tool returns.",
+        "authentication": "oAuth2",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Team Directory"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000008",
+      "name": "Read Team Directory",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1260,
+        0
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Team Directory"
+        },
+        "options": {}
+      },
+      "notes": "Reads the sheet again so validation can check the agent against it",
+      "notesInFlow": true
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000009",
+      "name": "Validate Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const SEVERITY_RANK = { low: 1, medium: 2, high: 3 };\nconst FALLBACK_TEAM = 'Platform and infrastructure';\n\n/** Returns the action types that fit a severity and urgency; the first one is the default. */\nfunction allowedActions(severity, urgency) {\n  if (severity === 'high') return ['escalate'];\n  if (severity === 'medium') return urgency === 'prolonged' ? ['escalate'] : ['notify', 'escalate'];\n  return urgency === 'prolonged' ? ['notify', 'escalate'] : ['monitor', 'notify'];\n}\n\n/** Returns the tones that fit a severity and urgency; the first one is the default. */\nfunction allowedTones(severity, urgency) {\n  if (urgency === 'prolonged') return severity === 'low' ? ['firm', 'urgent'] : ['urgent'];\n  if (urgency === 'ongoing') return severity === 'high' ? ['urgent'] : ['firm', 'urgent'];\n  return severity === 'low' ? ['calm'] : ['firm', 'calm', 'urgent'];\n}\n\n/** Writes a first action for the front desk using the team's channel and contact from the sheet. */\nfunction actionText(type, row) {\n  const where = `post in ${row.escalation_channel} and email ${row.on_call_contact}`;\n  if (type === 'escalate') {\n    return `Contact the ${row.team} on-call team now: ${where}. Say what customers see and roughly how many are affected.`;\n  }\n  if (type === 'notify') {\n    return `Let the ${row.team} team know: ${where} with what customers are reporting, then keep logging new reports.`;\n  }\n  return `Log each report and watch for 15 minutes. If more customers report it, notify ${row.team} in ${row.escalation_channel}.`;\n}\n\nconst CUSTOMER_MESSAGE = {\n  calm: \"Thanks for letting us know. We're looking into it and will update you shortly.\",\n  firm: \"We're aware of the problem and the right team is working on it. We'll update you as soon as it's fixed.\",\n  urgent: \"We know this is affecting you right now and fixing it is our top priority. Our engineers are on it and we'll update you within 30 minutes.\",\n};\n\n/** Parses the agent's JSON reply, even inside prose or a code fence; plain text becomes the reasoning. */\nfunction parseDecision(raw) {\n  if (raw && typeof raw === 'object') return raw;\n  const text = String(raw ?? '');\n  const start = text.indexOf('{');\n  const end = text.lastIndexOf('}');\n  if (start !== -1 && end > start) {\n    try {\n      return JSON.parse(text.slice(start, end + 1));\n    } catch (e) {\n    }\n  }\n  return { reasoning: text.trim() };\n}\n\n/** Lower-cases text and collapses punctuation, for loose name matching. */\nconst norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\n\n/** Finds a directory row by team name (exact, then partial), or by on-call contact. */\nfunction findTeam(rows, name, contact) {\n  const n = norm(name);\n  if (n) {\n    const exact = rows.find((r) => norm(r.team) === n);\n    if (exact) return exact;\n    const partial = rows.find((r) => norm(r.team).includes(n) || n.includes(norm(r.team)));\n    if (partial) return partial;\n  }\n  const c = norm(contact);\n  if (c) return rows.find((r) => norm(r.on_call_contact) === c);\n  return undefined;\n}\n\n/** Turns a sheet header into a column key: \"On Call Contact\" -> on_call_contact. */\nconst normKey = (k) => String(k).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');\nconst rows = $input\n  .all()\n  .map((i) => Object.fromEntries(Object.entries(i.json).map(([k, v]) => [normKey(k), v])))\n  .filter((r) => r.team);\nif (rows.length === 0) {\n  const got = $input.all().length;\n  throw new Error(\n    got === 0\n      ? 'Read Team Directory returned no rows. Select the \"ShopNow Support Data\" document and the \"Team Directory\" sheet in that node.'\n      : `Read Team Directory returned ${got} row(s) but none has a \"team\" column. Row 1 of the sheet must be the headers: team, owns, typical_symptoms_reported, on_call_contact, escalation_channel. Got: ${Object.keys($input.first().json).join(', ')}`,\n  );\n}\nconst context = $('Enrich Context').first().json;\nconst agentReply = $('AI Agent').first().json.output;\nconst decision = parseDecision(agentReply);\nconst notes = [];\nconst checks = {};\n\n// 1. Grounding\nlet primary = findTeam(rows, decision.primary_team, decision.on_call_contact);\nif (!primary && !decision.primary_team) {\n  primary = rows.find((r) => norm(agentReply).includes(norm(r.team)));\n}\nif (primary) {\n  checks.team_in_directory = true;\n} else {\n  checks.team_in_directory = false;\n  primary = findTeam(rows, FALLBACK_TEAM) || rows[0];\n  notes.push(\n    `The agent's team \"${decision.primary_team || 'none'}\" is not in the Team Directory, so the incident goes to ${primary.team}.`,\n  );\n}\nif (decision.on_call_contact && norm(decision.on_call_contact) !== norm(primary.on_call_contact)) {\n  notes.push(`Contact corrected to the Team Directory value for ${primary.team}.`);\n}\nlet additional = decision.additional_team ? findTeam(rows, decision.additional_team) : undefined;\nif (decision.additional_team && !additional) {\n  notes.push(`Additional team \"${decision.additional_team}\" is not in the Team Directory and was dropped.`);\n}\nif (additional && additional.team === primary.team) additional = undefined;\n\n// 2. Severity\nlet severity = String(decision.severity || '').toLowerCase();\nif (!SEVERITY_RANK[severity]) severity = context.severity_hint;\nif (SEVERITY_RANK[severity] < SEVERITY_RANK[context.severity_hint]) {\n  notes.push(`Severity kept at ${context.severity_hint}: the agent suggested ${severity}, but code-derived severity is never lowered.`);\n  severity = context.severity_hint;\n}\nconst urgency = context.urgency;\n\n// 3. Action fits severity\nlet actionType = String(decision.action_type || '').toLowerCase();\nlet firstAction = String(decision.first_action || '').trim();\nconst actions = allowedActions(severity, urgency);\nchecks.action_fits_severity = actions.includes(actionType);\nif (!checks.action_fits_severity) {\n  notes.push(`First action changed from \"${actionType || 'none'}\" to \"${actions[0]}\" to fit ${severity} severity (${urgency}).`);\n  actionType = actions[0];\n  firstAction = actionText(actionType, primary);\n} else if (\n  actionType !== 'monitor' &&\n  !firstAction.includes(primary.escalation_channel) &&\n  !firstAction.toLowerCase().includes(String(primary.on_call_contact).toLowerCase())\n) {\n  firstAction = actionText(actionType, primary);\n}\n\n// 4. Tone fits urgency\nlet tone = String(decision.tone || '').toLowerCase();\nlet customerMessage = String(decision.customer_message || '').trim();\nconst tones = allowedTones(severity, urgency);\nchecks.tone_fits_urgency = tones.includes(tone);\nif (!checks.tone_fits_urgency) {\n  notes.push(`Tone changed from \"${tone || 'none'}\" to \"${tones[0]}\" because the incident is ${urgency}.`);\n  tone = tones[0];\n  customerMessage = CUSTOMER_MESSAGE[tone];\n}\nif (!customerMessage) customerMessage = CUSTOMER_MESSAGE[tone];\n\nreturn [\n  {\n    json: {\n      severity,\n      urgency,\n      users_affected: context.users_affected,\n      minutes_since_start: context.minutes_since_start,\n      primary_team: primary.team,\n      on_call_contact: primary.on_call_contact,\n      escalation_channel: primary.escalation_channel,\n      additional_team: additional ? additional.team : '',\n      additional_contact: additional ? additional.on_call_contact : '',\n      additional_channel: additional ? additional.escalation_channel : '',\n      action_type: actionType,\n      first_action: firstAction,\n      tone,\n      customer_message: customerMessage,\n      reasoning: String(decision.reasoning || '').trim(),\n      checks,\n      validation_notes: notes,\n      redactions: $('Redact Sensitive Text').first().json.redactions || 0,\n    },\n  },\n];\n"
+      },
+      "notes": "Team from sheet? Action fits severity? Tone fits urgency?",
+      "notesInFlow": true
+    },
+    {
+      "id": "5b0a8e3e-1f0a-4c1e-9a10-000000000010",
+      "name": "Final Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst ICON = { high: '🔴', medium: '🟠', low: '🟢' };\nconst customers = d.users_affected > 0 ? `~${d.users_affected} customers` : 'number of customers unknown';\n\nconst lines = [\n  `${ICON[d.severity] || '⚪'} SEVERITY: ${d.severity.toUpperCase()}  (${d.urgency}, ${d.minutes_since_start} min, ${customers})`,\n  '',\n  `CONTACT: ${d.primary_team}`,\n  `  • Email:   ${d.on_call_contact}`,\n  `  • Channel: ${d.escalation_channel}`,\n];\nif (d.additional_team) {\n  lines.push(`ALSO INFORM: ${d.additional_team}  (${d.additional_channel}, ${d.additional_contact})`);\n}\nlines.push('', 'DO THIS FIRST:', `  ${d.first_action}`);\nlines.push('', 'TELL CUSTOMERS:', `  \"${d.customer_message}\"`);\nif (d.reasoning) lines.push('', `Why: ${d.reasoning}`);\n\n/** Shows a passed check as a tick and a failed one as corrected. */\nconst tick = (ok) => (ok ? '✅' : '⚠️ corrected');\nlines.push(\n  '',\n  `Checks: ${tick(d.checks.team_in_directory)} team from directory · ` +\n    `${tick(d.checks.action_fits_severity)} action fits severity · ` +\n    `${tick(d.checks.tone_fits_urgency)} tone fits urgency · ` +\n    `🔒 ${d.redactions} private detail(s) hidden`,\n);\nfor (const note of d.validation_notes) lines.push(`  - ${note}`);\n\nreturn [{ json: { summary: lines.join('\\n') } }];\n"
+      },
+      "notes": "Plain-text brief for the front desk",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Incident Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incident Input": {
+      "main": [
+        [
+          {
+            "node": "Redact Sensitive Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redact Sensitive Text": {
+      "main": [
+        [
+          {
+            "node": "Enrich Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Context": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Read Team Directory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Team Directory": {
+      "main": [
+        [
+          {
+            "node": "Validate Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Decision": {
+      "main": [
+        [
+          {
+            "node": "Final Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Team Directory": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "id": "shopnowIncidentAgent"
+}

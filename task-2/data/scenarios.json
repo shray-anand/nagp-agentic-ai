@@ -1,0 +1,57 @@
+[
+  {
+    "id": "S1",
+    "name": "Checkout failing, with private details pasted in",
+    "expect": "high / ongoing, Payments backend, escalate, email + phone + card masked",
+    "input": {
+      "error_summary": "Lots of customers on chat say checkout fails when they try to pay. One customer, jane.doe@gmail.com, phone +91 98765 43210, said her card 4111 1111 1111 1111 was declined twice.",
+      "specific_error": "Payment could not be processed. Please try again later.",
+      "users_affected": "about 300",
+      "minutes_since_start": 35
+    }
+  },
+  {
+    "id": "S2",
+    "name": "Wrong prices in search, just started",
+    "expect": "low / new, Catalog and search, monitor or notify, calm tone",
+    "input": {
+      "error_summary": "A few customers say some shoes show the wrong price in search results, the price changes when they open the product page.",
+      "specific_error": "",
+      "users_affected": "10-20",
+      "minutes_since_start": 5
+    }
+  },
+  {
+    "id": "S3",
+    "name": "Whole site down for over an hour",
+    "expect": "high / prolonged, Platform and infrastructure, escalate, urgent tone",
+    "input": {
+      "error_summary": "The website is down for everyone, nothing is loading. Social media is full of complaints and colleagues in the office see the same.",
+      "specific_error": "502 Bad Gateway",
+      "users_affected": "everyone",
+      "minutes_since_start": 90
+    }
+  },
+  {
+    "id": "S4",
+    "name": "Login OTP not arriving, with an access key pasted in",
+    "expect": "medium / ongoing, Accounts and login, notify, key masked",
+    "input": {
+      "error_summary": "Customers cannot log in because the OTP code never arrives. A colleague pasted this from the logs: api_key=demo_9fK2xQ7mL4pR8tZ1vB6nW3",
+      "specific_error": "We couldn't verify your code",
+      "users_affected": "around 80",
+      "minutes_since_start": 25
+    }
+  },
+  {
+    "id": "S5",
+    "name": "Vague report",
+    "expect": "agent still picks one team and says why",
+    "input": {
+      "error_summary": "Customers are unhappy, a couple said the app keeps closing on them since this morning's update.",
+      "specific_error": "",
+      "users_affected": "a few",
+      "minutes_since_start": 120
+    }
+  }
+]

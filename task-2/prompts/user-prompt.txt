@@ -1,0 +1,10 @@
+Incident reported by the front desk:
+- What was reported: {{ $json.error_summary }}
+- Exact error customers see: {{ $json.specific_error || 'none given' }}
+- Customers affected (approx.): {{ $json.users_affected }}
+- Minutes since first report: {{ $json.minutes_since_start }}
+- severity_hint: {{ $json.severity_hint }}
+- urgency: {{ $json.urgency }}
+- Why: {{ $json.enrichment_reason }}
+
+Which team should handle this incident, and what should the front desk do first?
