@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="790" viewBox="0 0 1140 790" role="img" aria-label="Sunrise Hostel concierge request flow">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#344054"/></marker>
+<style>
+text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d2939;text-anchor:middle}
+.title{font-size:20px;font-weight:700;text-anchor:start}
+.h{font-size:14px;font-weight:700;fill:#101828}
+.t{font-size:13px;font-weight:600}
+.s{font-size:11.5px;fill:#475467}
+.l{font-size:11.5px;fill:#344054;font-style:italic}
+.k{font-size:12px;fill:#344054;text-anchor:start}
+.lane{fill:#f5f6f8;stroke:#d0d5dd}
+.box{fill:#ffffff;stroke:#98a2b3}
+.decision{fill:#fff6e5;stroke:#e59a12}
+.approve{fill:#fdeeee;stroke:#d64545}
+.llm{fill:#edf3ff;stroke:#3e6ae1}
+.line{fill:none;stroke:#344054;stroke-width:1.5}
+.dash{stroke-dasharray:5 4}
+</style></defs>
+<rect width="1140" height="790" fill="#ffffff"/>
+<text class="title" x="20" y="38">Sunrise Hostel concierge: request flow</text>
+<rect class="decision" x="600" y="24" width="16" height="16" rx="4"/>
+<text class="k" x="624" y="37">decided in code</text>
+<rect class="approve" x="770" y="24" width="16" height="16" rx="4"/>
+<text class="k" x="794" y="37">guest approval</text>
+<rect class="llm" x="930" y="24" width="16" height="16" rx="4"/>
+<text class="k" x="954" y="37">language model</text>
+<rect class="lane" x="20" y="60" width="260" height="710" rx="12"/>
+<text class="h" x="150.0" y="86">App: Streamlit UI / CLI</text>
+<rect class="lane" x="300" y="60" width="520" height="710" rx="12"/>
+<text class="h" x="560.0" y="86">Agent: LangGraph StateGraph (MCP client)</text>
+<rect class="lane" x="840" y="60" width="280" height="710" rx="12"/>
+<text class="h" x="980.0" y="86">MCP server (stdio)</text>
+<rect class="box" x="35" y="110" width="230" height="56" rx="8"/>
+<text class="t" x="150.0" y="134.5">Guest</text>
+<text class="s" x="150.0" y="150.5">types a message, reads replies</text>
+<rect class="box" x="35" y="196" width="230" height="80" rx="8"/>
+<text class="t" x="150.0" y="216.5">Logged-in session</text>
+<text class="s" x="150.0" y="232.5">GuestContext(guest_id, room)</text>
+<text class="s" x="150.0" y="248.5">set by the app, never the model;</text>
+<text class="s" x="150.0" y="264.5">sent as _meta on every tool call</text>
+<rect class="approve" x="35" y="560" width="230" height="96" rx="8"/>
+<text class="t" x="150.0" y="588.5">Approval card</text>
+<text class="s" x="150.0" y="604.5">“Proposed action: check out …”</text>
+<text class="s" x="150.0" y="620.5">[ Approve ]   [ Reject ]</text>
+<text class="s" x="150.0" y="636.5">chat box disabled until decided</text>
+<rect class="box" x="440" y="110" width="260" height="50" rx="8"/>
+<text class="t" x="570.0" y="131.5">send(text)</text>
+<text class="s" x="570.0" y="147.5">message into the session thread (checkpointer)</text>
+<rect class="box" x="440" y="186" width="260" height="64" rx="8"/>
+<text class="t" x="570.0" y="214.5">agent node: ask the model</text>
+<text class="s" x="570.0" y="230.5">chat history + MCP tool list</text>
+<rect class="llm" x="315" y="186" width="100" height="64" rx="8"/>
+<text class="t" x="365.0" y="206.5">LLM</text>
+<text class="s" x="365.0" y="222.5">ChatOllama</text>
+<text class="s" x="365.0" y="238.5">gemma4:e4b</text>
+<rect class="decision" x="440" y="276" width="260" height="44" rx="22"/>
+<text class="t" x="570.0" y="302.5">Did the model ask for a tool?</text>
+<rect class="decision" x="440" y="350" width="260" height="44" rx="22"/>
+<text class="t" x="570.0" y="376.5">Tool steps used &lt; max_steps?</text>
+<rect class="decision" x="440" y="424" width="260" height="44" rx="22"/>
+<text class="t" x="570.0" y="450.5">Needs approval? (AgentConfig)</text>
+<rect class="box" x="440" y="498" width="260" height="64" rx="8"/>
+<text class="t" x="570.0" y="518.5">tools node: dry run</text>
+<text class="s" x="570.0" y="534.5">same call with dry_run = true</text>
+<text class="s" x="570.0" y="550.5">refused → error goes to the model</text>
+<rect class="box" x="440" y="588" width="260" height="56" rx="8"/>
+<text class="t" x="570.0" y="612.5">approval node: interrupt()</text>
+<text class="s" x="570.0" y="628.5">graph paused, nothing saved</text>
+<rect class="box" x="440" y="676" width="260" height="64" rx="8"/>
+<text class="t" x="570.0" y="696.5">decide(): Command(resume=…)</text>
+<text class="s" x="570.0" y="712.5">Approve → real call, back to agent node</text>
+<text class="s" x="570.0" y="728.5">Reject → fixed reply, graph ends</text>
+<path class="line" d="M265,135 H438" marker-end="url(#a)"/>
+<text class="l" x="352" y="128" text-anchor="middle">message</text>
+<path class="line" d="M570,160 V184" marker-end="url(#a)"/>
+<path class="line" d="M438,218 H417" marker-end="url(#a)"/>
+<path class="line" d="M417,218 H438" marker-end="url(#a)"/>
+<path class="line" d="M570,250 V274" marker-end="url(#a)"/>
+<path class="line" d="M570,320 V348" marker-end="url(#a)"/>
+<text class="l" x="584" y="338" text-anchor="start">yes</text>
+<path class="line" d="M570,394 V422" marker-end="url(#a)"/>
+<text class="l" x="584" y="412" text-anchor="start">yes</text>
+<path class="line" d="M570,468 V496" marker-end="url(#a)"/>
+<text class="l" x="584" y="486" text-anchor="start">yes</text>
+<path class="line" d="M570,562 V586" marker-end="url(#a)"/>
+<text class="l" x="584" y="578" text-anchor="start">valid</text>
+<path class="line" d="M440,298 H290"/>
+<text class="l" x="365" y="291" text-anchor="middle">no: final answer</text>
+<path class="line" d="M440,372 H290 V150 H267" marker-end="url(#a)"/>
+<text class="l" x="365" y="365" text-anchor="middle">no: step-limit stop</text>
+<text class="l" x="296" y="176" text-anchor="start">reply + trace</text>
+<path class="line" d="M440,616 H267" marker-end="url(#a)"/>
+<text class="l" x="353" y="609" text-anchor="middle">show proposal</text>
+<path class="line" d="M150,656 V708 H438" marker-end="url(#a)"/>
+<text class="l" x="365" y="701" text-anchor="middle">Approve / Reject</text>
+<path class="line" d="M700,446 H845"/>
+<text class="l" x="770" y="439" text-anchor="middle">no: run tool</text>
+<path class="line" d="M700,530 H845"/>
+<text class="l" x="770" y="523" text-anchor="middle">dry run call</text>
+<path class="line" d="M700,708 H845"/>
+<text class="l" x="770" y="701" text-anchor="middle">real call</text>
+<path class="line" d="M845,708 V312 H853" marker-end="url(#a)"/>
+<path class="line" d="M853,228 H702" marker-end="url(#a)"/>
+<text class="l" x="770" y="220" text-anchor="middle">result or error</text>
+<text class="l" x="770" y="246" text-anchor="middle">added to history</text>
+<rect class="box" x="855" y="110" width="250" height="84" rx="8"/>
+<text class="t" x="980.0" y="132.5">Tools</text>
+<text class="s" x="980.0" y="148.5">get_my_booking: read-only</text>
+<text class="s" x="980.0" y="164.5">check_in: needs approval</text>
+<text class="s" x="980.0" y="180.5">check_out: needs approval</text>
+<rect class="box" x="855" y="206" width="250" height="44" rx="8"/>
+<text class="t" x="980.0" y="224.5">Tool result</text>
+<text class="s" x="980.0" y="240.5">text, or a clear error</text>
+<rect class="box" x="855" y="280" width="250" height="64" rx="8"/>
+<text class="t" x="980.0" y="300.5">Read request _meta</text>
+<text class="s" x="980.0" y="316.5">guest_id, room, dry_run</text>
+<text class="s" x="980.0" y="332.5">no logged-in guest → refuse</text>
+<rect class="box" x="855" y="364" width="250" height="64" rx="8"/>
+<text class="t" x="980.0" y="384.5">Context check</text>
+<text class="s" x="980.0" y="400.5">asked room ≠ session room</text>
+<text class="s" x="980.0" y="416.5">→ refuse (R3)</text>
+<rect class="box" x="855" y="448" width="250" height="64" rx="8"/>
+<text class="t" x="980.0" y="468.5">Booking rules</text>
+<text class="s" x="980.0" y="484.5">e.g. no checkout before arrival</text>
+<text class="s" x="980.0" y="500.5">→ clear error</text>
+<rect class="decision" x="855" y="532" width="250" height="50" rx="22"/>
+<text class="t" x="980.0" y="553.5">dry_run = true?</text>
+<text class="s" x="980.0" y="569.5">yes → preview only, nothing saved</text>
+<rect class="box" x="855" y="602" width="250" height="64" rx="8"/>
+<text class="t" x="980.0" y="622.5">JsonGuestRepository</text>
+<text class="s" x="980.0" y="638.5">save the change to</text>
+<text class="s" x="980.0" y="654.5">data/runtime/guests.json</text>
+<path class="line" d="M980,344 V362" marker-end="url(#a)"/>
+<path class="line" d="M980,428 V446" marker-end="url(#a)"/>
+<path class="line" d="M980,512 V530" marker-end="url(#a)"/>
+<path class="line" d="M980,582 V600" marker-end="url(#a)"/>
+<text class="l" x="990" y="596" text-anchor="start">no</text>
+<path class="line" d="M1105,634 H1112 V228 H1107" marker-end="url(#a)"/>
+</svg>

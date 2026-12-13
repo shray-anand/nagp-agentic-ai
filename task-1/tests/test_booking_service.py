@@ -35,7 +35,7 @@ def test_own_room_number_is_allowed(service):
     assert service.get_booking("G001", "305", requested_room="Room 305").room == "305"
 
 
-@pytest.mark.parametrize("asked", ["204", "room 204", 204])
+@pytest.mark.parametrize("asked", ["204", "room 204", 204, "305,204"])
 def test_other_room_is_blocked(service, asked):
     with pytest.raises(AccessDenied):
         service.get_booking("G001", session_room="305", requested_room=asked)

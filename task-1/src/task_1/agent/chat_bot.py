@@ -1,290 +1,128 @@
 import json
 import sys
-from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from pathlib import Path
+from uuid import uuid4
 
-import ollama
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_ollama import ChatOllama
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.types import Command, interrupt
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 
-from task_1.agent.config import PROJECT_ROOT, AgentConfig
+from task_1.agent.config import DATA_FILE, PROJECT_ROOT, AgentConfig
 from task_1.api.context import GuestContext
 
-SYSTEM_PROMPT = """\
-You are the concierge assistant for Sunrise Hostel. You help the logged-in guest with their \
-own booking only: looking it up, checking in and checking out.
+CONTENT = json.loads(Path(__file__).with_name("content.json").read_text(encoding="utf-8"))
+SYSTEM_PROMPT = "\n".join(CONTENT["system_prompt"])
+MESSAGES = CONTENT["messages"]
 
-Current date and time: {now:%A %d %b %Y, %H:%M}.
-
-Rules:
-- The app already knows who the guest is. Never ask for a guest id, name or room number.
-- Use get_my_booking for any question about the stay (room, dates, status). Do not guess \
-booking details: use the tool or what was already said in this chat.
-- If the guest names a room number, always call get_my_booking with that `room`, even if it \
-may not be theirs. Do not refuse on your own: the system checks access and tells you the result.
-- check_in and check_out change the booking. As soon as the guest asks for one of them \
-(even briefly, like "check in" or "check me out"), call that tool in the same reply. Never \
-ask "would you like to proceed?" or for any other confirmation: calling the tool does not \
-change anything yet. The app shows the guest the proposed action with Approve and Reject \
-buttons, and the system also checks whether the action is allowed.
-- Never say you are processing, have done or will do a check-in or checkout unless you \
-called the tool and it returned a result. Only tool results change the booking.
-- If the guest wants to check in or out but does not say which, ask which one they want \
-before calling any tool.
-- For check_out, turn times like "tomorrow at 7 am" into 'YYYY-MM-DD HH:MM' using the \
-current date above. If the guest gives no time, leave it empty, which means now.
-- If a tool returns an error, explain it to the guest in plain words. Do not retry the same call.
-- If the guest asks about anything else (weather, sightseeing, general questions), politely \
-say you can only help with their booking, check-in and checkout.
-- Keep replies short and friendly."""
-
-REJECTED_RESULT = "The guest rejected this action, so it was not run and nothing was changed."
-SUPERSEDED_RESULT = "The guest moved on without approving this action, so nothing was changed."
-SKIPPED_RESULT = "Not run: only one action can wait for approval at a time. Ask again after this one is settled."
+MCP_SERVER = StdioServerParameters(
+    command=sys.executable,
+    args=["-m", "task_1.api.mcp_server"],
+    env={"SUNRISE_DATA_FILE": str(DATA_FILE)},
+    cwd=PROJECT_ROOT,
+)
 
 
-@dataclass(frozen=True)
-class ToolCall:
-    """A tool the model asked to run, with its arguments."""
-    name: str
-    arguments: dict[str, Any]
+class State(MessagesState):
+    """The chat messages plus the tool steps used by the current request."""
 
-
-@dataclass(frozen=True)
-class ModelReply:
-    """The model's reply: its text and any tool calls."""
-    content: str
-    tool_calls: list[ToolCall] = field(default_factory=list)
-
-
-class ChatModel(Protocol):
-    """The language model interface the agent uses."""
-
-    async def chat(self, messages: list[dict], tools: list[dict]) -> ModelReply:
-        """Send the chat history and tool list; return the model's next reply."""
-        ...
-
-
-class OllamaChatModel:
-    """ChatModel backed by an Ollama server, local or cloud."""
-
-    def __init__(self, config: AgentConfig):
-        """Read the model, host, API key and thinking settings from the config."""
-        self._host = config.ollama_host
-        self._headers = {"Authorization": f"Bearer {config.ollama_api_key}"} if config.ollama_api_key else None
-        self._model = config.model
-        self._think = config.think
-
-    async def chat(self, messages: list[dict], tools: list[dict]) -> ModelReply:
-        """Ask Ollama for the next reply. Uses a new client per call, as Streamlit runs each request in a fresh event loop."""
-        client = ollama.AsyncClient(host=self._host, headers=self._headers)
-        response = await client.chat(
-            model=self._model, messages=messages, tools=tools, think=self._think, options={"temperature": 0}
-        )
-        calls = [
-            ToolCall(c.function.name, dict(c.function.arguments or {})) for c in response.message.tool_calls or []
-        ]
-        return ModelReply(response.message.content or "", calls)
-
-
-TraceKind = Literal["user", "model", "tool_call", "tool_result", "tool_error", "approval", "decision", "stop", "reply"]
-
-
-@dataclass(frozen=True)
-class TraceEvent:
-    """One step of the agent's work, shown in the trace."""
-    step: int
-    kind: TraceKind
-    text: str
-
-    def __str__(self) -> str:
-        """Format the event as one trace line."""
-        return f"[step {self.step}] {self.kind:<11} {self.text}"
-
-
-@dataclass(frozen=True)
-class PendingAction:
-    """A check-in or checkout waiting for the guest's approval, with its preview."""
-    tool: str
-    arguments: dict[str, Any]
-    preview: str
-
-
-@dataclass
-class AgentTurn:
-    """The result of one send() or decide() call."""
-    reply: str
-    status: Literal["done", "awaiting_approval", "step_limit", "error"]
-    trace: list[TraceEvent]
-    pending: PendingAction | None = None
-
-
-@dataclass
-class _Paused:
-    """The action waiting for approval and the tool steps used so far."""
-    action: PendingAction
-    steps_done: int
-
-
-def _root_cause(e: BaseException) -> BaseException:
-    """Unwrap the ExceptionGroups that anyio raises, to report the real error."""
-    while isinstance(e, BaseExceptionGroup) and e.exceptions:
-        e = e.exceptions[0]
-    return e
-
-
-def default_server(config: AgentConfig) -> StdioServerParameters:
-    """Launch the Sunrise MCP server as a subprocess over stdio."""
-    return StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "task_1.api.mcp_server"],
-        env={"SUNRISE_DATA_FILE": str(config.data_file)},
-        cwd=PROJECT_ROOT,
-    )
+    steps: int
 
 
 class ConciergeAgent:
-    """MCP client agent with a bounded tool loop, code-enforced approval and chat memory."""
+    """LangGraph agent for one logged-in guest, using the Sunrise Hostel MCP tools."""
 
-    def __init__(
-        self,
-        guest: GuestContext,
-        config: AgentConfig | None = None,
-        model: ChatModel | None = None,
-        server: Any = None,
-        clock=datetime.now,
-    ):
-        """Set up the agent for one logged-in guest with an empty chat history."""
+    def __init__(self, guest: GuestContext, config: AgentConfig | None = None, llm=None, server=MCP_SERVER, clock=datetime.now):
+        """Build the graph: agent -> tools -> agent ..., with an approval step that pauses the graph."""
         self.guest = guest
         self.config = config or AgentConfig()
-        self.model = model or OllamaChatModel(self.config)
-        self.server = server if server is not None else default_server(self.config)
+        self.llm = llm
+        self.server = server
         self.clock = clock
-        self.messages: list[dict] = [{"role": "system", "content": ""}]
-        self._paused: _Paused | None = None
+        self.pending = None
+        self.trace: list[str] = []
+        self.thread = {"configurable": {"thread_id": uuid4().hex}}
 
-    @property
-    def pending(self) -> PendingAction | None:
-        """The action waiting for approval, if any."""
-        return self._paused.action if self._paused else None
+        graph = StateGraph(State)
+        graph.add_node("agent", self.agent_node)
+        graph.add_node("tools", self.tools_node)
+        graph.add_node("approval", self.approval_node)
+        graph.add_edge(START, "agent")
+        graph.add_conditional_edges("agent", lambda s: "tools" if s["messages"][-1].tool_calls else END)
+        graph.add_conditional_edges("tools", lambda s: "approval" if self.pending else "agent")
+        graph.add_conditional_edges("approval", lambda s: END if isinstance(s["messages"][-1], AIMessage) else "agent")
+        self.graph = graph.compile(checkpointer=InMemorySaver())
 
-    def _connect(self) -> AbstractAsyncContextManager[Client]:
-        """Open a connection to the MCP server."""
-        return Client(self.server)
+    async def send(self, text: str) -> str:
+        """Handle a guest message and return the reply, or the proposed action if it needs approval."""
+        self.trace = [f"user: {text}"]
+        return await self.run({"messages": [HumanMessage(text)], "steps": 0})
 
-    async def send(self, text: str) -> AgentTurn:
-        """Handle one guest message: run the tool loop until an answer, an approval pause or the step limit."""
-        trace: list[TraceEvent] = [TraceEvent(0, "user", text)]
-        if self._paused:
-            self._add_tool_result(self._paused.action.tool, SUPERSEDED_RESULT)
-            trace.append(TraceEvent(0, "decision", f"{self._paused.action.tool} dropped: guest moved on"))
-            self._paused = None
-        self.messages[0]["content"] = SYSTEM_PROMPT.format(now=self.clock())
-        self.messages.append({"role": "user", "content": text})
-        return await self._run(steps_done=0, trace=trace)
+    async def decide(self, approved: bool) -> str:
+        """Resume the paused graph with the guest's decision and return the reply."""
+        self.trace = [f"guest {'approved' if approved else 'rejected'} the action"]
+        return await self.run(Command(resume=approved))
 
-    async def decide(self, approved: bool) -> AgentTurn:
-        """Run or drop the action waiting for approval. A rejection gets a fixed reply from code."""
-        if not self._paused:
-            raise RuntimeError("There is no action waiting for approval.")
-        paused, self._paused = self._paused, None
-        action = paused.action
-        trace = [TraceEvent(paused.steps_done, "decision", f"{action.tool} {'APPROVED' if approved else 'REJECTED'}")]
+    async def run(self, graph_input) -> str:
+        """Run the graph with an open MCP connection and return the text to show the guest."""
         try:
-            if approved:
-                async with self._connect() as client:
-                    result, is_error = await self._call_tool(client, action.tool, action.arguments, dry_run=False)
-                trace.append(TraceEvent(paused.steps_done, "tool_error" if is_error else "tool_result", result))
+            async with Client(self.server) as client:
+                self.client = client
+                self.tools = [
+                    {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}}
+                    for t in (await client.list_tools()).tools
+                ]
+                result = await self.graph.ainvoke(graph_input, self.thread)
+        except Exception as e:
+            while isinstance(e, ExceptionGroup):
+                e = e.exceptions[0]
+            return MESSAGES["error"].format(error=e)
+        if self.pending:
+            return MESSAGES["approval_question"].format(preview=self.pending["preview"])
+        return result["messages"][-1].text
+
+    async def agent_node(self, state: State) -> dict:
+        """Ask the model for its next step; stop with a clear message once the step limit is reached."""
+        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=True, keep_alive="1h")
+        prompt = SystemMessage(SYSTEM_PROMPT.format(now=self.clock()))
+        reply = await llm.bind_tools(self.tools).ainvoke([prompt, *state["messages"]])
+        if reply.tool_calls and state["steps"] >= self.config.max_steps:
+            self.trace.append(f"stopped: step limit of {self.config.max_steps} reached")
+            return {"messages": [AIMessage(MESSAGES["step_limit"].format(max_steps=self.config.max_steps))]}
+        return {"messages": [reply], "steps": state["steps"] + 1}
+
+    async def tools_node(self, state: State) -> dict:
+        """Run read-only tools. For an approval tool, do a dry run and hand it to the approval step."""
+        results = []
+        for call in state["messages"][-1].tool_calls:
+            if call["name"] in self.config.approval_tools:
+                text, is_error = await self.call_tool(call, dry_run=True)
+                if not is_error:
+                    self.pending = {"call": call, "preview": text}
+                    break
             else:
-                self._add_tool_result(action.tool, REJECTED_RESULT)
-                text = "Okay, I haven't made any changes. Your booking is exactly as it was."
-                self.messages.append({"role": "assistant", "content": text})
-                trace.append(TraceEvent(paused.steps_done, "reply", text))
-                return AgentTurn(text, "done", trace)
-        except Exception as e:
-            return self._fail(trace, paused.steps_done, f"I couldn't complete that action: {_root_cause(e)}")
-        self._add_tool_result(action.tool, result)
-        return await self._run(steps_done=paused.steps_done, trace=trace)
+                text, _ = await self.call_tool(call)
+            results.append(ToolMessage(text, tool_call_id=call["id"]))
+        return {"messages": results}
 
-    async def _run(self, steps_done: int, trace: list[TraceEvent]) -> AgentTurn:
-        """Run the loop over a new MCP connection; turn any failure into a clear reply."""
-        try:
-            async with self._connect() as client:
-                return await self._loop(client, steps_done, trace)
-        except Exception as e:
-            cause = _root_cause(e)
-            return self._fail(trace, steps_done, f"Sorry, something went wrong on our side ({type(cause).__name__}: {cause}).")
+    async def approval_node(self, state: State) -> dict:
+        """Pause the graph until the guest decides; run the real call only if they approve."""
+        approved = interrupt(self.pending["preview"])
+        call, self.pending = self.pending["call"], None
+        if not approved:
+            rejected = ToolMessage(MESSAGES["rejected_tool_result"], tool_call_id=call["id"])
+            return {"messages": [rejected, AIMessage(MESSAGES["rejected_reply"])]}
+        text, _ = await self.call_tool(call)
+        return {"messages": [ToolMessage(text, tool_call_id=call["id"])]}
 
-    async def _loop(self, client: Client, steps_done: int, trace: list[TraceEvent]) -> AgentTurn:
-        """Ask the model and run its tool calls until it answers, needs approval or hits the step limit."""
-        listed = (await client.list_tools()).tools
-        tool_names = {t.name for t in listed}
-        tools = [
-            {"type": "function", "function": {"name": t.name, "description": t.description or "", "parameters": t.input_schema}}
-            for t in listed
-        ]
-        while True:
-            reply = await self.model.chat(self.messages, tools)
-            if not reply.tool_calls:
-                text = reply.content.strip() or "Sorry, I don't have an answer for that."
-                self.messages.append({"role": "assistant", "content": text})
-                trace.append(TraceEvent(steps_done, "reply", text))
-                return AgentTurn(text, "done", trace)
-
-            if steps_done >= self.config.max_steps:
-                text = (
-                    f"I stopped after {self.config.max_steps} tool step(s) without finishing this request, "
-                    "so nothing more was done. Please rephrase or ask one thing at a time."
-                )
-                self.messages.append({"role": "assistant", "content": text})
-                trace.append(TraceEvent(steps_done, "stop", f"step limit {self.config.max_steps} reached"))
-                return AgentTurn(text, "step_limit", trace)
-
-            steps_done += 1
-            self.messages.append(
-                {
-                    "role": "assistant",
-                    "content": reply.content,
-                    "tool_calls": [{"function": {"name": c.name, "arguments": c.arguments}} for c in reply.tool_calls],
-                }
-            )
-            if reply.content.strip():
-                trace.append(TraceEvent(steps_done, "model", reply.content.strip()))
-
-            for i, call in enumerate(reply.tool_calls):
-                trace.append(TraceEvent(steps_done, "tool_call", f"{call.name}({json.dumps(call.arguments)})"))
-                if call.name not in tool_names:
-                    result, is_error = f"Unknown tool '{call.name}'. Available: {', '.join(sorted(tool_names))}.", True
-                elif self.config.needs_approval(call.name):
-                    result, is_error = await self._call_tool(client, call.name, call.arguments, dry_run=True)
-                    if not is_error:
-                        action = PendingAction(call.name, call.arguments, result)
-                        trace.append(TraceEvent(steps_done, "approval", f"paused for guest approval: {result}"))
-                        for later in reply.tool_calls[i + 1 :]:
-                            self._add_tool_result(later.name, SKIPPED_RESULT)
-                        self._paused = _Paused(action, steps_done)
-                        return AgentTurn(f"{result}\n\nDo you approve?", "awaiting_approval", trace, action)
-                else:
-                    result, is_error = await self._call_tool(client, call.name, call.arguments, dry_run=False)
-                trace.append(TraceEvent(steps_done, "tool_error" if is_error else "tool_result", result))
-                self._add_tool_result(call.name, f"Error: {result}" if is_error else result)
-
-    async def _call_tool(self, client: Client, name: str, arguments: dict, dry_run: bool) -> tuple[str, bool]:
-        """Call an MCP tool with the guest context in the request metadata. Returns (text, is_error)."""
-        try:
-            result = await client.call_tool(name, arguments, meta=self.guest.to_meta(dry_run=dry_run))
-        except Exception as e:
-            return f"The tool failed: {e}", True
-        text = "\n".join(getattr(c, "text", "") for c in result.content).strip()
-        return text or "(no output)", bool(result.is_error)
-
-    def _add_tool_result(self, tool: str, content: str) -> None:
-        """Add a tool result to the chat history."""
-        self.messages.append({"role": "tool", "tool_name": tool, "content": content})
-
-    def _fail(self, trace: list[TraceEvent], step: int, text: str) -> AgentTurn:
-        """End the turn with an error reply."""
-        trace.append(TraceEvent(step, "stop", text))
-        return AgentTurn(text, "error", trace)
+    async def call_tool(self, call: dict, dry_run: bool = False) -> tuple[str, bool]:
+        """Call an MCP tool, sending the guest's id and room as request metadata."""
+        self.trace.append(f"{'dry run' if dry_run else 'tool call'}: {call['name']}({json.dumps(call['args'])})")
+        result = await self.client.call_tool(call["name"], call["args"], meta=self.guest.to_meta(dry_run))
+        text = result.content[0].text if result.content else ""
+        self.trace.append(f"{'tool error' if result.is_error else 'tool result'}: {text}")
+        return text, result.is_error

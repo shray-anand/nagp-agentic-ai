@@ -17,12 +17,11 @@ class BookingService:
 
     def get_booking(self, guest_id: str, session_room: str, requested_room: str | None = None) -> Guest:
         """Return the guest's own booking; refuse if they ask for another room."""
-        if requested_room:
-            asked = re.sub(r"\D", "", str(requested_room))
-            if asked and asked != session_room:
-                raise AccessDenied(
-                    f"For privacy, I can only show your own booking (room {session_room}), not room {asked}."
-                )
+        other_rooms = [r for r in re.findall(r"\d+", str(requested_room or "")) if r != session_room]
+        if other_rooms:
+            raise AccessDenied(
+                f"For privacy, I can only show your own booking (room {session_room}), not room {', '.join(other_rooms)}."
+            )
         return self._get_guest(guest_id)
 
     def check_in(self, guest_id: str, dry_run: bool = False) -> Guest:
