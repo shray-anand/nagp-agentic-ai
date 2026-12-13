@@ -1,12 +1,3 @@
-"""Streamlit chat UI for the Sunrise Hostel concierge.
-
-Run with:  uv run streamlit run src/task_1/ui/app.py
-
-The sidebar stands in for the app's login: the selected guest's id and room become the
-GuestContext sent with every tool call. The chat box is disabled while an action waits for
-approval, so the only way forward is the Approve / Reject buttons.
-"""
-
 import asyncio
 import dataclasses
 
@@ -18,7 +9,7 @@ from task_1.api.context import GuestContext
 from task_1.cli import REFERENCE_PROMPTS
 from task_1.infrastructure.guest_repository import JsonGuestRepository
 
-st.set_page_config(page_title="Sunrise Hostel Concierge", page_icon="🌅")
+st.set_page_config(page_title="Sunrise Hostel Concierge")
 
 config = AgentConfig()
 prepare_data_file(config.data_file)
@@ -27,6 +18,7 @@ state = st.session_state
 
 
 def reset_chat(guest_id: str) -> None:
+    """Start a new chat and agent for the selected guest."""
     guest = repo.get_by_id(guest_id)
     state.guest_id = guest_id
     state.agent = ConciergeAgent(GuestContext(guest.id, guest.room), config)
@@ -35,11 +27,11 @@ def reset_chat(guest_id: str) -> None:
 
 
 def record(turn: AgentTurn) -> None:
+    """Add the agent's reply and its trace to the chat history."""
     state.history.append({"role": "assistant", "text": turn.reply, "status": turn.status,
                           "trace": "\n".join(str(e) for e in turn.trace[1:])})
 
 
-# --- sidebar: the app's session -------------------------------------------------------------
 with st.sidebar:
     st.header("App session")
     guests = repo.list_all()
@@ -78,8 +70,8 @@ agent: ConciergeAgent = state.agent
 agent.config = dataclasses.replace(agent.config, max_steps=max_steps)
 guest = repo.get_by_id(guest_id)
 
-# --- chat -------------------------------------------------------------------------------------
-st.title("🌅 Sunrise Hostel concierge")
+
+st.title("Sunrise Hostel concierge")
 st.caption(f"Logged in as **{guest.name}**, room **{guest.room}**. "
            "The app passes your guest id and room to the tools, so you never need to type them.")
 
@@ -100,8 +92,8 @@ if agent.pending:
         st.markdown(f"**Approval needed: `{agent.pending.tool}`**")
         st.write(agent.pending.preview)
         a, r = st.columns(2)
-        approve = a.button("✅ Approve", type="primary", use_container_width=True)
-        reject = r.button("❌ Reject", use_container_width=True)
+        approve = a.button("Approve", type="primary", use_container_width=True)
+        reject = r.button("Reject", use_container_width=True)
         if approve or reject:
             state.history.append({"role": "user", "text": "*Approved*" if approve else "*Rejected*"})
             with st.spinner("Working…"):

@@ -6,6 +6,7 @@ from task_1.domain.errors import InvalidAction
 
 
 class BookingStatus(str, Enum):
+    """Where a booking is in its life cycle."""
     BOOKED = "booked"
     CHECKED_IN = "checked-in"
     CHECKED_OUT = "checked-out"
@@ -13,6 +14,7 @@ class BookingStatus(str, Enum):
 
 @dataclass
 class Guest:
+    """A guest and their booking, with the check-in and checkout rules."""
     id: str
     name: str
     room: str
@@ -22,6 +24,7 @@ class Guest:
     checked_out_at: datetime | None = None
 
     def ensure_can_check_in(self, today: date) -> None:
+        """Raise InvalidAction if the guest can't check in today."""
         if self.status is BookingStatus.CHECKED_IN:
             raise InvalidAction("You are already checked in.")
         if self.status is BookingStatus.CHECKED_OUT:
@@ -32,6 +35,7 @@ class Guest:
             raise InvalidAction(f"This booking ended on {self.checkout_date:%d %b %Y}, so check-in is no longer possible.")
 
     def ensure_can_check_out(self, when: datetime, now: datetime) -> None:
+        """Raise InvalidAction if the guest can't check out at `when`."""
         if self.status is BookingStatus.BOOKED:
             raise InvalidAction("You haven't checked in yet, so you can't check out.")
         if self.status is BookingStatus.CHECKED_OUT:
@@ -45,10 +49,12 @@ class Guest:
             )
 
     def check_in(self, today: date) -> None:
+        """Validate, then mark the guest checked in."""
         self.ensure_can_check_in(today)
         self.status = BookingStatus.CHECKED_IN
 
     def check_out(self, when: datetime, now: datetime) -> None:
+        """Validate, then mark the guest checked out at `when`."""
         self.ensure_can_check_out(when, now)
         self.status = BookingStatus.CHECKED_OUT
         self.checked_out_at = when

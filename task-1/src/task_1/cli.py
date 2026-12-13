@@ -1,10 +1,3 @@
-"""Command-line front end for the Sunrise Hostel concierge.
-
-    task-1 chat       chat in the terminal as a logged-in guest (default: room 305)
-    task-1 reference  run reference prompts R1-R4 and save the trace as Markdown
-    task-1 guests     list the mock guests you can log in as
-"""
-
 import argparse
 import asyncio
 import dataclasses
@@ -27,7 +20,7 @@ REFERENCE_PROMPTS = [
 
 
 def login(repo: JsonGuestRepository, guest_id: str | None, room: str | None) -> Guest:
-    """Simulates the app's logged-in session: the app, not the model, picks the guest."""
+    """Find the logged-in guest by id or room, as the app's session would. The model never picks."""
     for guest in repo.list_all():
         if (guest_id and guest.id == guest_id) or (not guest_id and guest.room == room):
             return guest
@@ -35,6 +28,7 @@ def login(repo: JsonGuestRepository, guest_id: str | None, room: str | None) -> 
 
 
 def make_agent(args: argparse.Namespace) -> tuple[ConciergeAgent, Guest]:
+    """Build the agent for the logged-in guest, applying command-line overrides."""
     config = AgentConfig()
     if args.max_steps is not None:
         config = dataclasses.replace(config, max_steps=args.max_steps)
@@ -44,6 +38,7 @@ def make_agent(args: argparse.Namespace) -> tuple[ConciergeAgent, Guest]:
 
 
 def print_turn(turn: AgentTurn, show_trace: bool) -> None:
+    """Print the agent's reply, and its trace if asked."""
     if show_trace:
         for event in turn.trace[1:]:
             print(f"    {event}")
@@ -51,6 +46,7 @@ def print_turn(turn: AgentTurn, show_trace: bool) -> None:
 
 
 async def chat(args: argparse.Namespace) -> None:
+    """Chat in the terminal, asking for approval when an action is proposed."""
     agent, guest = make_agent(args)
     print(f"Sunrise Hostel concierge. Logged in as {guest.name} (room {guest.room}). Type 'quit' to exit.\n")
     while True:
@@ -72,6 +68,7 @@ async def chat(args: argparse.Namespace) -> None:
 
 
 async def reference(args: argparse.Namespace) -> None:
+    """Run reference prompts R1-R4 on fresh data and save the trace as Markdown."""
     args.reset_data = True
     agent, guest = make_agent(args)
     lines = [
@@ -101,6 +98,7 @@ async def reference(args: argparse.Namespace) -> None:
 
 
 def guests(args: argparse.Namespace) -> None:
+    """Print the mock guests you can log in as."""
     config = AgentConfig()
     prepare_data_file(config.data_file, reset=args.reset_data)
     for g in JsonGuestRepository(config.data_file).list_all():
@@ -108,6 +106,7 @@ def guests(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    """Parse the command line and run the chosen command."""
     parser = argparse.ArgumentParser(prog="task-1", description="Sunrise Hostel concierge agent")
     sub = parser.add_subparsers(dest="command")
     common = argparse.ArgumentParser(add_help=False)

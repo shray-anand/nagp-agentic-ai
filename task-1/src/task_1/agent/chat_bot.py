@@ -1,18 +1,3 @@
-"""Sunrise Hostel concierge agent: an MCP client running a bounded tool-calling loop.
-
-One user message goes through `ConciergeAgent.send`:
-
-    model -> tool calls? -> run them over MCP -> feed results back -> model -> ... -> answer
-
-Rules enforced here in code (not left to the system prompt):
-- At most `config.max_steps` tool iterations per request; then the loop stops with a clear message.
-- Tools that `config.needs_approval` are first run as a dry run, shown to the guest, and the
-  loop pauses. Only `ConciergeAgent.decide(approved=True)` runs the real call.
-- The guest id and room are sent as MCP request metadata from `GuestContext`; the model
-  never supplies them.
-- `messages` keeps the whole conversation for the session (short-term memory).
-"""
-
 import json
 import sys
 from contextlib import AbstractAsyncContextManager
@@ -60,34 +45,40 @@ SUPERSEDED_RESULT = "The guest moved on without approving this action, so nothin
 SKIPPED_RESULT = "Not run: only one action can wait for approval at a time. Ask again after this one is settled."
 
 
-# --- model interface --------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class ToolCall:
+    """A tool the model asked to run, with its arguments."""
     name: str
     arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)
 class ModelReply:
+    """The model's reply: its text and any tool calls."""
     content: str
     tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 class ChatModel(Protocol):
-    async def chat(self, messages: list[dict], tools: list[dict]) -> ModelReply: ...
+    """The language model interface the agent uses."""
+
+    async def chat(self, messages: list[dict], tools: list[dict]) -> ModelReply:
+        """Send the chat history and tool list; return the model's next reply."""
+        ...
 
 
 class OllamaChatModel:
+    """ChatModel backed by an Ollama server, local or cloud."""
+
     def __init__(self, config: AgentConfig):
+        """Read the model, host, API key and thinking settings from the config."""
         self._host = config.ollama_host
         self._headers = {"Authorization": f"Bearer {config.ollama_api_key}"} if config.ollama_api_key else None
         self._model = config.model
         self._think = config.think
 
     async def chat(self, messages: list[dict], tools: list[dict]) -> ModelReply:
-        # A new client per call: callers like Streamlit run each request in a fresh event loop.
+        """Ask Ollama for the next reply. Uses a new client per call, as Streamlit runs each request in a fresh event loop."""
         client = ollama.AsyncClient(host=self._host, headers=self._headers)
         response = await client.chat(
             model=self._model, messages=messages, tools=tools, think=self._think, options={"temperature": 0}
@@ -98,23 +89,24 @@ class OllamaChatModel:
         return ModelReply(response.message.content or "", calls)
 
 
-# --- turn results and trace -------------------------------------------------------------------
-
 TraceKind = Literal["user", "model", "tool_call", "tool_result", "tool_error", "approval", "decision", "stop", "reply"]
 
 
 @dataclass(frozen=True)
 class TraceEvent:
+    """One step of the agent's work, shown in the trace."""
     step: int
     kind: TraceKind
     text: str
 
     def __str__(self) -> str:
+        """Format the event as one trace line."""
         return f"[step {self.step}] {self.kind:<11} {self.text}"
 
 
 @dataclass(frozen=True)
 class PendingAction:
+    """A check-in or checkout waiting for the guest's approval, with its preview."""
     tool: str
     arguments: dict[str, Any]
     preview: str
@@ -122,6 +114,7 @@ class PendingAction:
 
 @dataclass
 class AgentTurn:
+    """The result of one send() or decide() call."""
     reply: str
     status: Literal["done", "awaiting_approval", "step_limit", "error"]
     trace: list[TraceEvent]
@@ -130,18 +123,16 @@ class AgentTurn:
 
 @dataclass
 class _Paused:
+    """The action waiting for approval and the tool steps used so far."""
     action: PendingAction
     steps_done: int
 
 
 def _root_cause(e: BaseException) -> BaseException:
-    """Unwrap the ExceptionGroups that anyio task groups raise, to report the real error."""
+    """Unwrap the ExceptionGroups that anyio raises, to report the real error."""
     while isinstance(e, BaseExceptionGroup) and e.exceptions:
         e = e.exceptions[0]
     return e
-
-
-# --- the agent --------------------------------------------------------------------------------
 
 
 def default_server(config: AgentConfig) -> StdioServerParameters:
@@ -155,6 +146,8 @@ def default_server(config: AgentConfig) -> StdioServerParameters:
 
 
 class ConciergeAgent:
+    """MCP client agent with a bounded tool loop, code-enforced approval and chat memory."""
+
     def __init__(
         self,
         guest: GuestContext,
@@ -163,6 +156,7 @@ class ConciergeAgent:
         server: Any = None,
         clock=datetime.now,
     ):
+        """Set up the agent for one logged-in guest with an empty chat history."""
         self.guest = guest
         self.config = config or AgentConfig()
         self.model = model or OllamaChatModel(self.config)
@@ -173,9 +167,11 @@ class ConciergeAgent:
 
     @property
     def pending(self) -> PendingAction | None:
+        """The action waiting for approval, if any."""
         return self._paused.action if self._paused else None
 
     def _connect(self) -> AbstractAsyncContextManager[Client]:
+        """Open a connection to the MCP server."""
         return Client(self.server)
 
     async def send(self, text: str) -> AgentTurn:
@@ -190,7 +186,7 @@ class ConciergeAgent:
         return await self._run(steps_done=0, trace=trace)
 
     async def decide(self, approved: bool) -> AgentTurn:
-        """Resolve the action waiting for approval, then let the loop continue to a reply."""
+        """Run or drop the action waiting for approval. A rejection gets a fixed reply from code."""
         if not self._paused:
             raise RuntimeError("There is no action waiting for approval.")
         paused, self._paused = self._paused, None
@@ -202,26 +198,27 @@ class ConciergeAgent:
                     result, is_error = await self._call_tool(client, action.tool, action.arguments, dry_run=False)
                 trace.append(TraceEvent(paused.steps_done, "tool_error" if is_error else "tool_result", result))
             else:
-                # A rejection ends the turn in code: nothing runs and the reply doesn't depend on the model.
                 self._add_tool_result(action.tool, REJECTED_RESULT)
                 text = "Okay, I haven't made any changes. Your booking is exactly as it was."
                 self.messages.append({"role": "assistant", "content": text})
                 trace.append(TraceEvent(paused.steps_done, "reply", text))
                 return AgentTurn(text, "done", trace)
-        except Exception as e:  # MCP server unreachable etc.
+        except Exception as e:
             return self._fail(trace, paused.steps_done, f"I couldn't complete that action: {_root_cause(e)}")
         self._add_tool_result(action.tool, result)
         return await self._run(steps_done=paused.steps_done, trace=trace)
 
     async def _run(self, steps_done: int, trace: list[TraceEvent]) -> AgentTurn:
+        """Run the loop over a new MCP connection; turn any failure into a clear reply."""
         try:
             async with self._connect() as client:
                 return await self._loop(client, steps_done, trace)
-        except Exception as e:  # model or MCP server unreachable: reply, don't crash
+        except Exception as e:
             cause = _root_cause(e)
             return self._fail(trace, steps_done, f"Sorry, something went wrong on our side ({type(cause).__name__}: {cause}).")
 
     async def _loop(self, client: Client, steps_done: int, trace: list[TraceEvent]) -> AgentTurn:
+        """Ask the model and run its tool calls until it answers, needs approval or hits the step limit."""
         listed = (await client.list_tools()).tools
         tool_names = {t.name for t in listed}
         tools = [
@@ -275,6 +272,7 @@ class ConciergeAgent:
                 self._add_tool_result(call.name, f"Error: {result}" if is_error else result)
 
     async def _call_tool(self, client: Client, name: str, arguments: dict, dry_run: bool) -> tuple[str, bool]:
+        """Call an MCP tool with the guest context in the request metadata. Returns (text, is_error)."""
         try:
             result = await client.call_tool(name, arguments, meta=self.guest.to_meta(dry_run=dry_run))
         except Exception as e:
@@ -283,8 +281,10 @@ class ConciergeAgent:
         return text or "(no output)", bool(result.is_error)
 
     def _add_tool_result(self, tool: str, content: str) -> None:
+        """Add a tool result to the chat history."""
         self.messages.append({"role": "tool", "tool_name": tool, "content": content})
 
     def _fail(self, trace: list[TraceEvent], step: int, text: str) -> AgentTurn:
+        """End the turn with an error reply."""
         trace.append(TraceEvent(step, "stop", text))
         return AgentTurn(text, "error", trace)

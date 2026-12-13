@@ -21,10 +21,12 @@ class ScriptedModel:
     """Returns canned replies in order and records what it was sent."""
 
     def __init__(self, *replies: ModelReply):
+        """Queue the replies to return."""
         self.replies = list(replies)
         self.seen: list[list[dict]] = []
 
     async def chat(self, messages, tools):
+        """Record the messages and return the next queued reply."""
         self.seen.append([dict(m) for m in messages])
         return self.replies.pop(0)
 
@@ -33,20 +35,26 @@ class LoopingModel:
     """A model that never stops asking for the same tool."""
 
     def __init__(self):
+        """Start with no calls."""
         self.calls = 0
 
     async def chat(self, messages, tools):
+        """Always ask for get_my_booking again."""
         self.calls += 1
         return ModelReply("", [ToolCall("get_my_booking", {})])
 
 
 class BrokenModel:
+    """A model whose server can't be reached."""
+
     async def chat(self, messages, tools):
+        """Fail as if the model server were down."""
         raise ConnectionError("model server is down")
 
 
 @pytest.fixture(autouse=True)
 def repo(tmp_path, monkeypatch):
+    """Point the MCP server at a temporary copy of the data with a fixed clock."""
     data = tmp_path / "guests.json"
     shutil.copy(DEFAULT_DATA_FILE, data)
     repo = JsonGuestRepository(data)
@@ -55,10 +63,12 @@ def repo(tmp_path, monkeypatch):
 
 
 def make_agent(model, config: AgentConfig | None = None, guest: GuestContext = ROOM_305) -> ConciergeAgent:
+    """Build an agent wired to the scripted model and the in-process MCP server."""
     return ConciergeAgent(guest, config or AgentConfig(max_steps=5), model=model, server=mcp_server.server, clock=lambda: NOW)
 
 
 def run(coro):
+    """Run a coroutine to completion."""
     return asyncio.run(coro)
 
 

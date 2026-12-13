@@ -1,15 +1,14 @@
-
 class BookingError(Exception):
-    pass
+    """Base class for booking errors whose message is shown to the guest."""
 
 
 class BookingNotFound(BookingError):
-    pass
+    """No booking exists for the guest."""
 
 
 class AccessDenied(BookingError):
-    pass
+    """The guest asked for a booking that isn't theirs."""
 
 
 class InvalidAction(BookingError):
-    pass
+    """The request doesn't fit the booking."""

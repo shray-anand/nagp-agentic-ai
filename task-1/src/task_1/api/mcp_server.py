@@ -18,10 +18,12 @@ service = BookingService(JsonGuestRepository(DATA_FILE))
 
 
 def _meta(ctx: Context) -> dict:
+    """Return the request metadata as a dict."""
     return dict(ctx.request_context.meta or {})
 
 
 def _session(ctx: Context) -> tuple[str, str]:
+    """Return the logged-in guest id and room from the request metadata, or refuse."""
     meta = _meta(ctx)
     guest_id, room = meta.get(GUEST_ID_KEY), meta.get(ROOM_KEY)
     if not guest_id or not room:
@@ -30,10 +32,12 @@ def _session(ctx: Context) -> tuple[str, str]:
 
 
 def _is_dry_run(ctx: Context) -> bool:
+    """Return True if the call should only preview the action, not save it."""
     return bool(_meta(ctx).get(DRY_RUN_KEY, False))
 
 
 def _describe(guest: Guest) -> str:
+    """Format a booking as plain text for the model."""
     text = (
         f"Guest: {guest.name}\n"
         f"Room: {guest.room}\n"
