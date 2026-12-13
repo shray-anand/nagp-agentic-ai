@@ -13,7 +13,7 @@ from task_1.infrastructure.guest_repository import DEFAULT_DATA_FILE, JsonGuestR
 
 DATA_FILE = Path(os.environ.get("SUNRISE_DATA_FILE", DEFAULT_DATA_FILE))
 
-server = MCPServer("sunrise-hostel", log_level=os.environ.get("SUNRISE_LOG_LEVEL", "WARNING"))
+server = MCPServer("sunrise-hostel", log_level="WARNING")
 service = BookingService(JsonGuestRepository(DATA_FILE))
 
 

@@ -1,305 +1,128 @@
 import json
 import sys
-from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, Protocol, TypedDict
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_ollama import ChatOllama
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.errors import GraphRecursionError
-from langgraph.graph import END, START, StateGraph, add_messages
+from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import Command, interrupt
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 
-from task_1.agent.config import PROJECT_ROOT, AgentConfig
+from task_1.agent.config import DATA_FILE, PROJECT_ROOT, AgentConfig
 from task_1.api.context import GuestContext
 
 CONTENT = json.loads(Path(__file__).with_name("content.json").read_text(encoding="utf-8"))
 SYSTEM_PROMPT = "\n".join(CONTENT["system_prompt"])
 MESSAGES = CONTENT["messages"]
-TOOL_RESULTS = CONTENT["tool_results"]
+
+MCP_SERVER = StdioServerParameters(
+    command=sys.executable,
+    args=["-m", "task_1.api.mcp_server"],
+    env={"SUNRISE_DATA_FILE": str(DATA_FILE)},
+    cwd=PROJECT_ROOT,
+)
 
 
-class ChatModel(Protocol):
-    """The language model interface the agent uses."""
+class State(MessagesState):
+    """The chat messages plus the tool steps used by the current request."""
 
-    async def chat(self, messages: list[AnyMessage], tools: list[dict]) -> AIMessage:
-        """Send the chat history and tool list; return the model's next message."""
-        ...
-
-
-class OllamaChatModel:
-    """ChatModel backed by LangChain's ChatOllama, local or cloud."""
-
-    def __init__(self, config: AgentConfig):
-        """Keep the config that holds the model, host, API key and thinking settings."""
-        self._config = config
-
-    async def chat(self, messages: list[AnyMessage], tools: list[dict]) -> AIMessage:
-        """Ask the model for its next message. Uses a new client per call, as Streamlit runs each request in a fresh event loop."""
-        c = self._config
-        headers = {"Authorization": f"Bearer {c.ollama_api_key}"} if c.ollama_api_key else None
-        llm = ChatOllama(
-            model=c.model,
-            base_url=c.ollama_host,
-            temperature=0,
-            reasoning=c.think,
-            client_kwargs={"headers": headers} if headers else {},
-        )
-        return await llm.bind_tools(tools).ainvoke(messages)
-
-
-TraceKind = Literal["user", "model", "tool_call", "tool_result", "tool_error", "approval", "decision", "stop", "reply"]
-
-
-@dataclass(frozen=True)
-class TraceEvent:
-    """One step of the agent's work, shown in the trace."""
-
-    step: int
-    kind: TraceKind
-    text: str
-
-    def __str__(self) -> str:
-        """Format the event as one trace line."""
-        return f"[step {self.step}] {self.kind:<11} {self.text}"
-
-
-@dataclass(frozen=True)
-class PendingAction:
-    """A check-in or checkout waiting for the guest's approval, with its preview."""
-
-    tool: str
-    arguments: dict[str, Any]
-    preview: str
-
-
-@dataclass
-class AgentTurn:
-    """The result of one send() or decide() call."""
-
-    reply: str
-    status: Literal["done", "awaiting_approval", "step_limit", "error"]
-    trace: list[TraceEvent]
-    pending: PendingAction | None = None
-
-
-class AgentState(TypedDict):
-    """Graph state: the chat history, tool steps used this request, and any action awaiting approval."""
-
-    messages: Annotated[list[AnyMessage], add_messages]
     steps: int
-    pending: dict | None
-
-
-def _root_cause(e: BaseException) -> BaseException:
-    """Unwrap the ExceptionGroups that anyio raises, to report the real error."""
-    while isinstance(e, BaseExceptionGroup) and e.exceptions:
-        e = e.exceptions[0]
-    return e
-
-
-def default_server(config: AgentConfig) -> StdioServerParameters:
-    """Launch the Sunrise MCP server as a subprocess over stdio."""
-    return StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "task_1.api.mcp_server"],
-        env={"SUNRISE_DATA_FILE": str(config.data_file)},
-        cwd=PROJECT_ROOT,
-    )
 
 
 class ConciergeAgent:
-    """LangGraph agent over MCP tools, with a step limit, code-enforced approval and checkpointed memory."""
+    """LangGraph agent for one logged-in guest, using the Sunrise Hostel MCP tools."""
 
-    def __init__(
-        self,
-        guest: GuestContext,
-        config: AgentConfig | None = None,
-        model: ChatModel | None = None,
-        server: Any = None,
-        clock=datetime.now,
-    ):
-        """Set up the agent and its graph for one logged-in guest, with an empty chat history."""
+    def __init__(self, guest: GuestContext, config: AgentConfig | None = None, llm=None, server=MCP_SERVER, clock=datetime.now):
+        """Build the graph: agent -> tools -> agent ..., with an approval step that pauses the graph."""
         self.guest = guest
         self.config = config or AgentConfig()
-        self.model = model or OllamaChatModel(self.config)
-        self.server = server if server is not None else default_server(self.config)
+        self.llm = llm
+        self.server = server
         self.clock = clock
-        self.graph = self._build_graph()
-        self._thread = {"configurable": {"thread_id": uuid4().hex}}
-        self._pending: PendingAction | None = None
-        self._client: Client | None = None
-        self._tool_specs: list[dict] = []
-        self._tool_names: set[str] = set()
-        self._trace: list[TraceEvent] = []
-        self._status: Literal["done", "step_limit"] = "done"
+        self.pending = None
+        self.trace: list[str] = []
+        self.thread = {"configurable": {"thread_id": uuid4().hex}}
 
-    def _build_graph(self):
-        """Wire the graph: agent -> tools -> agent ..., with an approval node that pauses via interrupt()."""
-        graph = StateGraph(AgentState)
-        graph.add_node("agent", self._agent_node)
-        graph.add_node("tools", self._tools_node)
-        graph.add_node("approval", self._approval_node, destinations=("agent", END))
+        graph = StateGraph(State)
+        graph.add_node("agent", self.agent_node)
+        graph.add_node("tools", self.tools_node)
+        graph.add_node("approval", self.approval_node)
         graph.add_edge(START, "agent")
-        graph.add_conditional_edges("agent", self._after_agent, ["tools", END])
-        graph.add_conditional_edges("tools", self._after_tools, ["agent", "approval"])
-        return graph.compile(checkpointer=InMemorySaver())
+        graph.add_conditional_edges("agent", lambda s: "tools" if s["messages"][-1].tool_calls else END)
+        graph.add_conditional_edges("tools", lambda s: "approval" if self.pending else "agent")
+        graph.add_conditional_edges("approval", lambda s: END if isinstance(s["messages"][-1], AIMessage) else "agent")
+        self.graph = graph.compile(checkpointer=InMemorySaver())
 
-    @property
-    def pending(self) -> PendingAction | None:
-        """The action waiting for approval, if any."""
-        return self._pending
+    async def send(self, text: str) -> str:
+        """Handle a guest message and return the reply, or the proposed action if it needs approval."""
+        self.trace = [f"user: {text}"]
+        return await self.run({"messages": [HumanMessage(text)], "steps": 0})
 
-    @property
-    def history(self) -> list[AnyMessage]:
-        """The session's chat history, as stored by the checkpointer."""
-        return self.graph.get_state(self._thread).values.get("messages", [])
+    async def decide(self, approved: bool) -> str:
+        """Resume the paused graph with the guest's decision and return the reply."""
+        self.trace = [f"guest {'approved' if approved else 'rejected'} the action"]
+        return await self.run(Command(resume=approved))
 
-    def _connect(self) -> AbstractAsyncContextManager[Client]:
-        """Open a connection to the MCP server."""
-        return Client(self.server)
-
-    async def send(self, text: str) -> AgentTurn:
-        """Handle one guest message: run the graph until an answer, an approval pause or the step limit."""
-        self._trace = [TraceEvent(0, "user", text)]
-        graph_input = {"messages": [HumanMessage(text)], "steps": 0, "pending": None}
-        return await self._invoke(graph_input, drop_pending=self._pending is not None)
-
-    async def decide(self, approved: bool) -> AgentTurn:
-        """Resume the paused graph with the guest's decision. A rejection gets a fixed reply from code."""
-        if not self._pending:
-            raise RuntimeError("There is no action waiting for approval.")
-        self._trace = []
-        return await self._invoke(Command(resume={"approved": approved}))
-
-    async def _invoke(self, graph_input: Any, drop_pending: bool = False) -> AgentTurn:
-        """Run the graph over a new MCP connection and turn the outcome into an AgentTurn."""
-        self._status = "done"
-        config = {**self._thread, "recursion_limit": 3 * self.config.max_steps + 6}
+    async def run(self, graph_input) -> str:
+        """Run the graph with an open MCP connection and return the text to show the guest."""
         try:
-            async with self._connect() as client:
-                self._client = client
-                listed = (await client.list_tools()).tools
-                self._tool_names = {t.name for t in listed}
-                self._tool_specs = [
-                    {"type": "function", "function": {"name": t.name, "description": t.description or "", "parameters": t.input_schema}}
-                    for t in listed
+            async with Client(self.server) as client:
+                self.client = client
+                self.tools = [
+                    {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}}
+                    for t in (await client.list_tools()).tools
                 ]
-                if drop_pending:
-                    await self.graph.ainvoke(Command(resume={"superseded": True}), config)
-                await self.graph.ainvoke(graph_input, config)
-        except GraphRecursionError:
-            self._trace.append(TraceEvent(self.config.max_steps, "stop", "graph recursion limit reached"))
-            return AgentTurn(MESSAGES["step_limit_reply"].format(max_steps=self.config.max_steps), "step_limit", self._trace)
+                result = await self.graph.ainvoke(graph_input, self.thread)
         except Exception as e:
-            cause = _root_cause(e)
-            text = MESSAGES["error_reply"].format(error_type=type(cause).__name__, error=cause)
-            self._trace.append(TraceEvent(0, "stop", text))
-            return AgentTurn(text, "error", self._trace)
-        finally:
-            self._client = None
+            while isinstance(e, ExceptionGroup):
+                e = e.exceptions[0]
+            return MESSAGES["error"].format(error=e)
+        if self.pending:
+            return MESSAGES["approval_question"].format(preview=self.pending["preview"])
+        return result["messages"][-1].text
 
-        snapshot = self.graph.get_state(self._thread)
-        if snapshot.interrupts:
-            value = snapshot.interrupts[0].value
-            self._pending = PendingAction(value["tool"], value["arguments"], value["preview"])
-            reply = MESSAGES["approval_question"].format(preview=self._pending.preview)
-            return AgentTurn(reply, "awaiting_approval", self._trace, self._pending)
-        self._pending = None
-        return AgentTurn(snapshot.values["messages"][-1].text, self._status, self._trace)
+    async def agent_node(self, state: State) -> dict:
+        """Ask the model for its next step; stop with a clear message once the step limit is reached."""
+        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=False)
+        prompt = SystemMessage(SYSTEM_PROMPT.format(now=self.clock()))
+        reply = await llm.bind_tools(self.tools).ainvoke([prompt, *state["messages"]])
+        if reply.tool_calls and state["steps"] >= self.config.max_steps:
+            self.trace.append(f"stopped: step limit of {self.config.max_steps} reached")
+            return {"messages": [AIMessage(MESSAGES["step_limit"].format(max_steps=self.config.max_steps))]}
+        return {"messages": [reply], "steps": state["steps"] + 1}
 
-    async def _agent_node(self, state: AgentState) -> dict:
-        """Ask the model for its next step; stop with a clear message once the tool steps are used up."""
-        steps = state["steps"]
-        system = SystemMessage(SYSTEM_PROMPT.format(now=self.clock()))
-        reply = await self.model.chat([system, *state["messages"]], self._tool_specs)
-        if not reply.tool_calls:
-            text = reply.text.strip() or MESSAGES["empty_reply"]
-            self._trace.append(TraceEvent(steps, "reply", text))
-            return {"messages": [AIMessage(text)]}
-        if steps >= self.config.max_steps:
-            self._status = "step_limit"
-            self._trace.append(TraceEvent(steps, "stop", f"step limit {self.config.max_steps} reached"))
-            return {"messages": [AIMessage(MESSAGES["step_limit_reply"].format(max_steps=self.config.max_steps))]}
-        if reply.text.strip():
-            self._trace.append(TraceEvent(steps + 1, "model", reply.text.strip()))
-        return {"messages": [reply], "steps": steps + 1}
-
-    @staticmethod
-    def _after_agent(state: AgentState) -> str:
-        """Go to the tools node if the model asked for tools, otherwise finish."""
-        last = state["messages"][-1]
-        return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
-
-    async def _tools_node(self, state: AgentState) -> dict:
-        """Run read-only tools; dry-run the first approval tool and hand it to the approval node."""
-        step = state["steps"]
-        calls = state["messages"][-1].tool_calls
-        results: list[ToolMessage] = []
-        for i, call in enumerate(calls):
-            name, args = call["name"], call["args"]
-            self._trace.append(TraceEvent(step, "tool_call", f"{name}({json.dumps(args)})"))
-            if name not in self._tool_names:
-                available = ", ".join(sorted(self._tool_names))
-                text, is_error = TOOL_RESULTS["unknown_tool"].format(name=name, available=available), True
-            elif self.config.needs_approval(name):
-                text, is_error = await self._call_tool(name, args, dry_run=True)
+    async def tools_node(self, state: State) -> dict:
+        """Run read-only tools. For an approval tool, do a dry run and hand it to the approval step."""
+        results = []
+        for call in state["messages"][-1].tool_calls:
+            if call["name"] in self.config.approval_tools:
+                text, is_error = await self.call_tool(call, dry_run=True)
                 if not is_error:
-                    self._trace.append(TraceEvent(step, "approval", f"paused for guest approval: {text}"))
-                    skipped = TOOL_RESULTS["skipped"]
-                    results += [ToolMessage(skipped, tool_call_id=c["id"], name=c["name"]) for c in calls[i + 1 :]]
-                    pending = {"tool": name, "arguments": args, "preview": text, "tool_call_id": call["id"]}
-                    return {"messages": results, "pending": pending}
+                    self.pending = {"call": call, "preview": text}
+                    break
             else:
-                text, is_error = await self._call_tool(name, args, dry_run=False)
-            self._trace.append(TraceEvent(step, "tool_error" if is_error else "tool_result", text))
-            results.append(ToolMessage(self._tool_text(text, is_error), tool_call_id=call["id"], name=name))
-        return {"messages": results, "pending": None}
+                text, _ = await self.call_tool(call)
+            results.append(ToolMessage(text, tool_call_id=call["id"]))
+        return {"messages": results}
 
-    @staticmethod
-    def _after_tools(state: AgentState) -> str:
-        """Go to the approval node if an action is waiting, otherwise back to the model."""
-        return "approval" if state["pending"] else "agent"
+    async def approval_node(self, state: State) -> dict:
+        """Pause the graph until the guest decides; run the real call only if they approve."""
+        approved = interrupt(self.pending["preview"])
+        call, self.pending = self.pending["call"], None
+        if not approved:
+            rejected = ToolMessage(MESSAGES["rejected_tool_result"], tool_call_id=call["id"])
+            return {"messages": [rejected, AIMessage(MESSAGES["rejected_reply"])]}
+        text, _ = await self.call_tool(call)
+        return {"messages": [ToolMessage(text, tool_call_id=call["id"])]}
 
-    async def _approval_node(self, state: AgentState) -> Command:
-        """Pause with interrupt() until decide() resumes the graph; run the real call only if approved."""
-        pending = state["pending"]
-        decision = interrupt(pending)
-        step, name, call_id = state["steps"], pending["tool"], pending["tool_call_id"]
-        if decision.get("superseded"):
-            self._trace.append(TraceEvent(0, "decision", f"{name} dropped: guest moved on"))
-            message = ToolMessage(TOOL_RESULTS["superseded"], tool_call_id=call_id, name=name)
-            return Command(update={"messages": [message], "pending": None}, goto=END)
-        if not decision.get("approved"):
-            self._trace.append(TraceEvent(step, "decision", f"{name} REJECTED"))
-            self._trace.append(TraceEvent(step, "reply", MESSAGES["rejected_reply"]))
-            messages = [
-                ToolMessage(TOOL_RESULTS["rejected"], tool_call_id=call_id, name=name),
-                AIMessage(MESSAGES["rejected_reply"]),
-            ]
-            return Command(update={"messages": messages, "pending": None}, goto=END)
-        self._trace.append(TraceEvent(step, "decision", f"{name} APPROVED"))
-        text, is_error = await self._call_tool(name, pending["arguments"], dry_run=False)
-        self._trace.append(TraceEvent(step, "tool_error" if is_error else "tool_result", text))
-        message = ToolMessage(self._tool_text(text, is_error), tool_call_id=call_id, name=name)
-        return Command(update={"messages": [message], "pending": None}, goto="agent")
-
-    async def _call_tool(self, name: str, arguments: dict, dry_run: bool) -> tuple[str, bool]:
-        """Call an MCP tool with the guest context in the request metadata. Returns (text, is_error)."""
-        try:
-            result = await self._client.call_tool(name, arguments, meta=self.guest.to_meta(dry_run=dry_run))
-        except Exception as e:
-            return TOOL_RESULTS["tool_failed"].format(error=e), True
-        text = "\n".join(getattr(c, "text", "") for c in result.content).strip()
-        return text or TOOL_RESULTS["no_output"], bool(result.is_error)
-
-    @staticmethod
-    def _tool_text(text: str, is_error: bool) -> str:
-        """The tool result as the model sees it: errors get a clear prefix."""
-        return TOOL_RESULTS["error_prefix"].format(text=text) if is_error else text
+    async def call_tool(self, call: dict, dry_run: bool = False) -> tuple[str, bool]:
+        """Call an MCP tool, sending the guest's id and room as request metadata."""
+        self.trace.append(f"{'dry run' if dry_run else 'tool call'}: {call['name']}({json.dumps(call['args'])})")
+        result = await self.client.call_tool(call["name"], call["args"], meta=self.guest.to_meta(dry_run))
+        text = result.content[0].text if result.content else ""
+        self.trace.append(f"{'tool error' if result.is_error else 'tool result'}: {text}")
+        return text, result.is_error

@@ -14,10 +14,10 @@ the `tools` node runs them and the graph returns to `agent`, until the model ans
 tool call. The graph state counts tool steps, and after `AGENT_MAX_STEPS` the `agent` node stops
 and says so. A checkpointer keeps the session's history as short-term memory.
 
-**How approval is enforced in code.** `AgentConfig` lists read-only tools and approval tools,
-and a tool in neither list needs approval. The client never runs an approval tool directly: it
-first calls it with `sunrise/dry_run` in the request metadata, so the server checks the booking
-rules and returns a "Proposed action" without saving. The `approval` node then pauses the graph
+**How approval is enforced in code.** `AgentConfig.approval_tools` lists the tools that need
+approval. The client never runs one of them directly: it first calls it with `sunrise/dry_run`
+in the request metadata, so the server checks the booking rules and returns a "Proposed action"
+without saving. The `approval` node then pauses the graph
 with `interrupt()`, the UI shows Approve and Reject, and only `decide(approved=True)` resumes it
 to make the real call. The system prompt tells the model *not* to ask for confirmation, because
 that is the code's job.

@@ -19,17 +19,8 @@
   "messages": {
     "approval_question": "{preview}\n\nDo you approve?",
     "rejected_reply": "Okay, I haven't made any changes. Your booking is exactly as it was.",
-    "empty_reply": "Sorry, I don't have an answer for that.",
-    "step_limit_reply": "I stopped after {max_steps} tool step(s) without finishing this request, so nothing more was done. Please rephrase or ask one thing at a time.",
-    "error_reply": "Sorry, something went wrong on our side ({error_type}: {error})."
-  },
-  "tool_results": {
-    "rejected": "The guest rejected this action, so it was not run and nothing was changed.",
-    "superseded": "The guest moved on without approving this action, so nothing was changed.",
-    "skipped": "Not run: only one action can wait for approval at a time. Ask again after this one is settled.",
-    "unknown_tool": "Unknown tool '{name}'. Available: {available}.",
-    "tool_failed": "The tool failed: {error}",
-    "no_output": "(no output)",
-    "error_prefix": "Error: {text}"
+    "rejected_tool_result": "The guest rejected this action, so it was not run and nothing was changed.",
+    "step_limit": "I stopped after {max_steps} tool step(s) without finishing this request, so nothing more was done. Please rephrase or ask one thing at a time.",
+    "error": "Sorry, something went wrong on our side: {error}"
   }
 }
