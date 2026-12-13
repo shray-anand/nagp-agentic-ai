@@ -14,6 +14,7 @@ ROOM_305 = {"sunrise/guest_id": "G001", "sunrise/room": "305"}
 
 @pytest.fixture(autouse=True)
 def temp_service(tmp_path, monkeypatch):
+    """Point the MCP server at a temporary copy of the data with a fixed clock."""
     data = tmp_path / "guests.json"
     shutil.copy(DEFAULT_DATA_FILE, data)
     repo = JsonGuestRepository(data)
@@ -22,6 +23,7 @@ def temp_service(tmp_path, monkeypatch):
 
 
 def call(tool: str, args: dict | None = None, meta: dict | None = None):
+    """Call a tool on the in-process MCP server; return (is_error, text)."""
     async def run():
         async with Client(mcp_server.server) as client:
             return await client.call_tool(tool, args or {}, meta=meta)
@@ -44,7 +46,7 @@ def test_lists_three_tools():
 def test_r1_own_booking():
     is_error, text = call("get_my_booking", meta=ROOM_305)
     assert not is_error
-    assert "Room: 305" in text and "Saturday 12 Dec 2026" in text
+    assert "Room: 305" in text and "Friday 18 Dec 2026" in text
 
 
 def test_r3_other_room_blocked_by_context():

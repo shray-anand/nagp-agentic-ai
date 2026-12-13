@@ -4,7 +4,7 @@
     "name": "Aarav Mehta",
     "room": "305",
     "check_in_date": "2026-12-08",
-    "checkout_date": "2026-12-12",
+    "checkout_date": "2026-12-18",
     "status": "checked-in"
   },
   {
@@ -36,7 +36,7 @@
     "name": "Kenji Tanaka",
     "room": "118",
     "check_in_date": "2026-12-11",
-    "checkout_date": "2026-12-13",
+    "checkout_date": "2026-12-16",
     "status": "booked"
   }
 ]

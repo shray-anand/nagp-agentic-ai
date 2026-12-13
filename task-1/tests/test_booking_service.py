@@ -13,6 +13,7 @@ NOW = datetime(2026, 12, 11, 10, 0)
 
 @pytest.fixture
 def repo(tmp_path):
+    """A repository over a temporary copy of the seed data."""
     data = tmp_path / "guests.json"
     shutil.copy(DEFAULT_DATA_FILE, data)
     return JsonGuestRepository(data)
@@ -20,6 +21,7 @@ def repo(tmp_path):
 
 @pytest.fixture
 def service(repo):
+    """The booking service with a fixed clock."""
     return BookingService(repo, clock=lambda: NOW)
 
 

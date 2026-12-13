@@ -3,27 +3,27 @@ from pathlib import Path
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp_types import ToolAnnotations
 
+from task_1.api.context import DRY_RUN_KEY, GUEST_ID_KEY, ROOM_KEY
 from task_1.application.booking_service import BookingService
 from task_1.domain.errors import BookingError
 from task_1.domain.models import Guest
 from task_1.infrastructure.guest_repository import DEFAULT_DATA_FILE, JsonGuestRepository
 
-GUEST_ID_KEY = "sunrise/guest_id"
-ROOM_KEY = "sunrise/room"
-DRY_RUN_KEY = "sunrise/dry_run"
-
 DATA_FILE = Path(os.environ.get("SUNRISE_DATA_FILE", DEFAULT_DATA_FILE))
 
-server = MCPServer("sunrise-hostel")
+server = MCPServer("sunrise-hostel", log_level=os.environ.get("SUNRISE_LOG_LEVEL", "WARNING"))
 service = BookingService(JsonGuestRepository(DATA_FILE))
 
 
 def _meta(ctx: Context) -> dict:
+    """Return the request metadata as a dict."""
     return dict(ctx.request_context.meta or {})
 
 
 def _session(ctx: Context) -> tuple[str, str]:
+    """Return the logged-in guest id and room from the request metadata, or refuse."""
     meta = _meta(ctx)
     guest_id, room = meta.get(GUEST_ID_KEY), meta.get(ROOM_KEY)
     if not guest_id or not room:
@@ -32,10 +32,12 @@ def _session(ctx: Context) -> tuple[str, str]:
 
 
 def _is_dry_run(ctx: Context) -> bool:
+    """Return True if the call should only preview the action, not save it."""
     return bool(_meta(ctx).get(DRY_RUN_KEY, False))
 
 
 def _describe(guest: Guest) -> str:
+    """Format a booking as plain text for the model."""
     text = (
         f"Guest: {guest.name}\n"
         f"Room: {guest.room}\n"
@@ -48,7 +50,7 @@ def _describe(guest: Guest) -> str:
     return text
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(read_only_hint=True))
 def get_my_booking(ctx: Context, room: str | None = None) -> str:
     """Get the logged-in guest's own booking: room number, check-in date, checkout date and status.
 
@@ -63,7 +65,7 @@ def get_my_booking(ctx: Context, room: str | None = None) -> str:
     return _describe(guest)
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False))
 def check_in(ctx: Context) -> str:
     """Check the logged-in guest in to their room. Requires the guest's approval before it runs."""
     guest_id, _ = _session(ctx)
@@ -77,7 +79,7 @@ def check_in(ctx: Context) -> str:
     return f"Done. {guest.name} is now checked in to room {guest.room}."
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False))
 def check_out(ctx: Context, requested_time: str | None = None) -> str:
     """Check the logged-in guest out. Requires the guest's approval before it runs.
 
