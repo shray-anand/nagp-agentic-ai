@@ -3,3 +3,9 @@
 
 # Tool caches
 .pytest_cache/
+
+# Local secrets (any folder, any case)
+.env
+.ENV
+.env.*
+!.env.example
