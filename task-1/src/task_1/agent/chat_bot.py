@@ -87,7 +87,7 @@ class ConciergeAgent:
 
     async def agent_node(self, state: State) -> dict:
         """Ask the model for its next step; stop with a clear message once the step limit is reached."""
-        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=False)
+        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=False, keep_alive="1h")
         prompt = SystemMessage(SYSTEM_PROMPT.format(now=self.clock()))
         reply = await llm.bind_tools(self.tools).ainvoke([prompt, *state["messages"]])
         if reply.tool_calls and state["steps"] >= self.config.max_steps:

@@ -5,6 +5,7 @@ import streamlit as st
 from task_1.agent.chat_bot import ConciergeAgent
 from task_1.agent.config import DATA_FILE, reset_data
 from task_1.api.context import GuestContext
+from task_1.cli import REFERENCE_PROMPTS
 from task_1.infrastructure.guest_repository import JsonGuestRepository
 
 st.set_page_config(page_title="Sunrise Hostel Concierge")
@@ -17,6 +18,11 @@ with st.sidebar:
         format_func=lambda i: f"{guests[i].name}, room {guests[i].room} ({guests[i].status.value})",
     )
     max_steps = st.slider("Max tool steps per request", 0, 10, 5)
+    st.subheader("Reference prompts")
+    for ref, text in REFERENCE_PROMPTS:
+        waiting = "agent" in st.session_state and st.session_state.agent.pending
+        if st.button(f"{ref}: {text}", use_container_width=True, disabled=bool(waiting)):
+            st.session_state.queued = text
     if st.button("Reset data"):
         reset_data(force=True)
         st.session_state.clear()
@@ -53,6 +59,6 @@ if agent.pending:
         respond(agent.decide(True))
     if reject.button("Reject", use_container_width=True):
         respond(agent.decide(False))
-elif prompt := st.chat_input("Ask about your booking"):
+elif prompt := st.chat_input("Ask about your booking") or st.session_state.pop("queued", None):
     st.session_state.history.append(("user", prompt, ""))
     respond(agent.send(prompt))

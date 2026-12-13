@@ -52,7 +52,7 @@ agent's messages are in [content.json](src/task_1/agent/content.json).
 `uv run task-1 --reference` runs R1-R4 as the guest in room 305 on fresh data, approves R2 and
 saves the trace to [outputs/reference-run.md](outputs/reference-run.md).
 
-For the demo, press **Reset data** first. To show the step limit, set the slider to 0 and ask R1.
+In the UI, the sidebar has a button for each of R1-R4. For the demo, press **Reset data** first. To show the step limit, set the slider to 0 and ask R1.
 
 The demo dates assume December 2026: room 305 is checked in until 18 Dec 2026. Later than that,
 move the date in `data/guests.json` and press **Reset data**.
