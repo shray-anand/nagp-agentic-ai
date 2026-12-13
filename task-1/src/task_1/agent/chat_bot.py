@@ -87,7 +87,7 @@ class ConciergeAgent:
 
     async def agent_node(self, state: State) -> dict:
         """Ask the model for its next step; stop with a clear message once the step limit is reached."""
-        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=True, keep_alive="1h")
+        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, keep_alive="1h")
         prompt = SystemMessage(SYSTEM_PROMPT.format(now=self.clock()))
         reply = await llm.bind_tools(self.tools).ainvoke([prompt, *state["messages"]])
         if reply.tool_calls and state["steps"] >= self.config.max_steps:
@@ -110,14 +110,15 @@ class ConciergeAgent:
         return {"messages": results}
 
     async def approval_node(self, state: State) -> dict:
-        """Pause the graph until the guest decides; run the real call only if they approve."""
+        """Pause the graph until the guest decides; run the real call only if they approve and reply with its result."""
         approved = interrupt(self.pending["preview"])
         call, self.pending = self.pending["call"], None
         if not approved:
             rejected = ToolMessage(MESSAGES["rejected_tool_result"], tool_call_id=call["id"])
             return {"messages": [rejected, AIMessage(MESSAGES["rejected_reply"])]}
-        text, _ = await self.call_tool(call)
-        return {"messages": [ToolMessage(text, tool_call_id=call["id"])]}
+        text, is_error = await self.call_tool(call)
+        result = ToolMessage(text, tool_call_id=call["id"])
+        return {"messages": [result] if is_error else [result, AIMessage(text)]}
 
     async def call_tool(self, call: dict, dry_run: bool = False) -> tuple[str, bool]:
         """Call an MCP tool, sending the guest's id and room as request metadata."""
