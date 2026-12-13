@@ -56,7 +56,7 @@ Both the UI and the CLI log in as the guest in **room 305** by default.
 | [src/task_1/ui/app.py](src/task_1/ui/app.py) | Streamlit UI |
 | [src/task_1/cli.py](src/task_1/cli.py) | Terminal chat and the reference-prompt runner |
 | [src/task_1/domain](src/task_1/domain), [application](src/task_1/application), [infrastructure](src/task_1/infrastructure) | Booking rules, the service and JSON storage |
-| [docs/design-note.md](docs/design-note.md) | The design note |
+| [docs/design-note.md](docs/design-note.md) | The design note, with the full request flow diagram ([docs/flow.svg](docs/flow.svg)) |
 
 ## How each requirement is met
 

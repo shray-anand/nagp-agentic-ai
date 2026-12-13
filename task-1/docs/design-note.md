@@ -1,5 +1,7 @@
 # Design note: Sunrise Hostel concierge
 
+![Request flow: app, agent loop and MCP server](flow.svg)
+
 **Why an agent, not a chatbot.** A chatbot maps one message to one reply. This agent is given
 tools and decides its own next step: whether to look up the booking, which action to propose,
 what arguments to use (turning "tomorrow at 7 am" into a timestamp) and when it has enough to
