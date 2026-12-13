@@ -53,6 +53,11 @@ def test_check_out_tomorrow_7am(service, repo):
     assert saved.checked_out_at == datetime(2026, 12, 12, 7, 0)
 
 
+def test_dry_run_does_not_save(service, repo):
+    service.check_out("G001", "2026-12-12 07:00", dry_run=True)
+    assert repo.get_by_id("G001").status is BookingStatus.CHECKED_IN
+
+
 def test_check_out_before_arrival_is_refused(service):
     with pytest.raises(InvalidAction, match="haven't checked in"):
         service.check_out("G004", "2026-12-16 10:00")

@@ -87,7 +87,7 @@ class ConciergeAgent:
 
     async def agent_node(self, state: State) -> dict:
         """Ask the model for its next step; stop with a clear message once the step limit is reached."""
-        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=False, keep_alive="1h")
+        llm = self.llm or ChatOllama(model=self.config.model, temperature=0, reasoning=True, keep_alive="1h")
         prompt = SystemMessage(SYSTEM_PROMPT.format(now=self.clock()))
         reply = await llm.bind_tools(self.tools).ainvoke([prompt, *state["messages"]])
         if reply.tool_calls and state["steps"] >= self.config.max_steps:
@@ -96,14 +96,16 @@ class ConciergeAgent:
         return {"messages": [reply], "steps": state["steps"] + 1}
 
     async def tools_node(self, state: State) -> dict:
-        """Run read-only tools. Hold back an approval tool and hand it to the approval step."""
+        """Run read-only tools. For an approval tool, do a dry run and hand it to the approval step."""
         results = []
         for call in state["messages"][-1].tool_calls:
             if call["name"] in self.config.approval_tools:
-                self.pending = {"call": call, "preview": self.proposal(call)}
-                self.trace.append(f"waiting for approval: {call['name']}({json.dumps(call['args'])})")
-                break
-            text, _ = await self.call_tool(call)
+                text, is_error = await self.call_tool(call, dry_run=True)
+                if not is_error:
+                    self.pending = {"call": call, "preview": text}
+                    break
+            else:
+                text, _ = await self.call_tool(call)
             results.append(ToolMessage(text, tool_call_id=call["id"]))
         return {"messages": results}
 
@@ -117,15 +119,10 @@ class ConciergeAgent:
         text, _ = await self.call_tool(call)
         return {"messages": [ToolMessage(text, tool_call_id=call["id"])]}
 
-    def proposal(self, call: dict) -> str:
-        """Describe the action the guest is asked to approve."""
-        time = call["args"].get("requested_time")
-        return MESSAGES["proposals"][call["name"]].format(room=self.guest.room, when=f"at {time}" if time else "now")
-
-    async def call_tool(self, call: dict) -> tuple[str, bool]:
+    async def call_tool(self, call: dict, dry_run: bool = False) -> tuple[str, bool]:
         """Call an MCP tool, sending the guest's id and room as request metadata."""
-        self.trace.append(f"tool call: {call['name']}({json.dumps(call['args'])})")
-        result = await self.client.call_tool(call["name"], call["args"], meta=self.guest.to_meta())
+        self.trace.append(f"{'dry run' if dry_run else 'tool call'}: {call['name']}({json.dumps(call['args'])})")
+        result = await self.client.call_tool(call["name"], call["args"], meta=self.guest.to_meta(dry_run))
         text = result.content[0].text if result.content else ""
         self.trace.append(f"{'tool error' if result.is_error else 'tool result'}: {text}")
         return text, result.is_error

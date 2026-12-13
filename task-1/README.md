@@ -41,7 +41,7 @@ agent's messages are in [content.json](src/task_1/agent/content.json).
 |---|---|
 | Two kinds of MCP tool | `get_my_booking` is read-only; `AgentConfig.approval_tools` lists `check_in` and `check_out`. |
 | Loop with a step limit | The graph loops `agent → tools → agent`. After `max_steps` tool steps the `agent` node stops with a clear message. |
-| Approval in code | The `tools` node holds back any tool in `approval_tools`, and the `approval` node pauses the graph with `interrupt()` and shows the proposed action. Only Approve resumes it and makes the call; the server then checks the booking rules. Reject gives a fixed reply. |
+| Approval in code | An approval tool first runs as a dry run, then the `approval` node pauses the graph with `interrupt()`. Only Approve resumes it and makes the real call. Reject gives a fixed reply. |
 | Short-term memory | A LangGraph checkpointer keeps the chat for the session. |
 | Ask when unclear, stay in scope | The system prompt. |
 | Clear errors | Booking and access errors come back from the server as tool errors and are explained to the guest. |

@@ -5,7 +5,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
-from task_1.api.context import GUEST_ID_KEY, ROOM_KEY
+from task_1.api.context import DRY_RUN_KEY, GUEST_ID_KEY, ROOM_KEY
 from task_1.application.booking_service import BookingService
 from task_1.domain.errors import BookingError
 from task_1.domain.models import Guest
@@ -29,6 +29,11 @@ def _session(ctx: Context) -> tuple[str, str]:
     if not guest_id or not room:
         raise ToolError("No logged-in guest in this session, so I can't access any booking.")
     return str(guest_id), str(room)
+
+
+def _is_dry_run(ctx: Context) -> bool:
+    """Return True if the call should only preview the action, not save it."""
+    return bool(_meta(ctx).get(DRY_RUN_KEY, False))
 
 
 def _describe(guest: Guest) -> str:
@@ -64,10 +69,13 @@ def get_my_booking(ctx: Context, room: str | None = None) -> str:
 def check_in(ctx: Context) -> str:
     """Check the logged-in guest in to their room. Requires the guest's approval before it runs."""
     guest_id, _ = _session(ctx)
+    dry_run = _is_dry_run(ctx)
     try:
-        guest = service.check_in(guest_id)
+        guest = service.check_in(guest_id, dry_run=dry_run)
     except BookingError as e:
         raise ToolError(str(e)) from None
+    if dry_run:
+        return f"Proposed action: check in {guest.name} to room {guest.room} now."
     return f"Done. {guest.name} is now checked in to room {guest.room}."
 
 
@@ -79,11 +87,14 @@ def check_out(ctx: Context, requested_time: str | None = None) -> str:
     (e.g. '2026-12-12 07:00'). Leave it empty to check out now.
     """
     guest_id, _ = _session(ctx)
+    dry_run = _is_dry_run(ctx)
     try:
-        guest = service.check_out(guest_id, requested_time)
+        guest = service.check_out(guest_id, requested_time, dry_run=dry_run)
     except BookingError as e:
         raise ToolError(str(e)) from None
     when = f"{guest.checked_out_at:%A %d %b %Y at %H:%M}"
+    if dry_run:
+        return f"Proposed action: check out {guest.name} from room {guest.room} on {when}."
     return f"Done. {guest.name} is checked out of room {guest.room} on {when}."
 
 
