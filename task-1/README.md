@@ -4,6 +4,8 @@ An AI agent that helps a logged-in hostel guest look up their booking and check 
 The tools run on an **MCP server**. The agent is a **LangGraph** graph that connects to them as an
 **MCP client**, limits tool steps per request, and asks the guest to **approve** any change.
 
+**GitHub repo:** [shray-anand/nagp-agentic-ai](https://github.com/shray-anand/nagp-agentic-ai)
+
 **Demo video:** [Google Drive](https://drive.google.com/drive/folders/1drZz4Ii1gTLgDQckJc1EMZnqfVjE0ZAn?usp=sharing)
 
 ## Run it

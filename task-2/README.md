@@ -4,6 +4,8 @@ An n8n workflow for ShopNow's front desk. They enter what customers or colleague
 and the agent answers: **"Which team should handle this incident, and what should the front desk
 do first?"**
 
+**GitHub repo:** [shray-anand/nagp-agentic-ai](https://github.com/shray-anand/nagp-agentic-ai)
+
 **Demo video:** [Google Drive](https://drive.google.com/drive/folders/1drZz4Ii1gTLgDQckJc1EMZnqfVjE0ZAn?usp=sharing)
 
 ```
